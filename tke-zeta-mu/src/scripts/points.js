@@ -415,15 +415,32 @@ async function savePoints() {
 
 /* ---------- Manage brothers ---------- */
 
+const AWAY = [{ key: "", label: "Not away" }, ...["A", "B", "C", "D"].map((t) => ({ key: t, label: `${t} Term` }))];
+
+async function setAway(select) {
+  const b = brother(Number(select.dataset.away));
+  const to = select.value;
+  let cleared = 0;
+  const saved = await change(async () => { ({ cleared } = await request("PUT", `/brothers/${b.id}/iqp`, { iqp_term: to })); }, "");
+  if (!saved) { select.value = b.iqp_term; return; }
+  showMessage([
+    to ? `${b.last_name} is away on IQP for ${to} Term.` : `${b.last_name} isn't away anymore.`,
+    cleared && `Took them off ${cleared} upcoming wash/wait on ${cleared === 1 ? "spot" : "spots"}.`,
+    to && !b.iqp_weeks && "To give them IQP points, press Edit and fill in the weeks gone.",
+  ].filter(Boolean).join(" "));
+  view.querySelector(`[data-away="${b.id}"]`)?.focus();
+}
+
 function renderBrothers() {
   const people = [...data.brothers].sort(byName);
   view.innerHTML = `
-    <div class="mb-4">${button("Add brother", "edit-brother", PRIMARY)}</div>
+    <div class="mb-4 flex flex-wrap items-center gap-4">${button("Add brother", "edit-brother", PRIMARY)}
+      <p class="max-w-2xl text-sm text-zinc-400">Pick a term under Away on IQP and they're left off attendance, work parties and wash/wait on for that term. Pick Not away to bring them back.</p></div>
     ${people.length ? `<div class="${WRAP}"><table class="${TABLE}">
-      <thead><tr>${["Last name", "First name", "School year", "Rush class", "Living", "IQP", "FBP's", ""].map((h) => `<th class="${TH}">${h || '<span class="sr-only">Edit</span>'}</th>`).join("")}</tr></thead>
+      <thead><tr>${["Last name", "First name", "School year", "Rush class", "Living", "Away on IQP", "FBP's", ""].map((h) => `<th class="${TH}">${h || '<span class="sr-only">Edit</span>'}</th>`).join("")}</tr></thead>
       <tbody>${people.map((b) => `<tr><td class="${TD} font-medium">${esc(b.last_name)}</td><td class="${TD}">${esc(b.first_name)}</td>
         <td class="${TD}">${b.school_year}</td><td class="${TD}">${b.rush_class}${b.new_member ? " (new member)" : ""}</td><td class="${TD}">${b.in_house ? "In house" : ""}</td>
-        <td class="${TD}">${b.iqp_term ? `${b.iqp_term} Term` : ""}</td>
+        <td class="${TD}"><select data-away="${b.id}" aria-label="Away on IQP: ${esc(b.last_name)}" class="${INPUT} py-1! ${b.iqp_term ? "text-amber-300" : "text-zinc-400"}">${options(AWAY, b.iqp_term)}</select></td>
         <td class="${TD}">${b.fbps || ""}</td>
         <td class="${TD}">${button("Edit", "edit-brother", PLAIN, `data-id="${b.id}" aria-label="Edit ${esc(b.last_name)}"`)}</td></tr>`).join("")}</tbody></table></div>` : empty()}`;
 }
@@ -449,7 +466,7 @@ function openBrother(id) {
         ${field("FBP's", "fbps", b.fbps, numeric)}
         <label class="flex items-center gap-2 text-sm mt-6"><input name="in_house" type="checkbox" ${b.in_house ? "checked" : ""} class="accent-red-600" />Lives in the house</label>
         <label class="flex items-center gap-2 text-sm col-span-2"><input name="new_member" type="checkbox" ${b.new_member ? "checked" : ""} class="accent-red-600" />New member (only on attendance lists that include new members)</label>
-        ${choice("Term on IQP", "iqp_term", [{ key: "", label: "None" }, ...["A", "B", "C", "D"].map((t) => ({ key: t, label: `${t} Term` }))], b.iqp_term)}
+        ${choice("Term on IQP", "iqp_term", AWAY, b.iqp_term)}
         ${field("Weeks gone on IQP", "iqp_weeks", b.iqp_weeks, `${numeric} min="0" max="52"`)}
         ${field("Last year's D Term, before housing", "prev_d_pre", b.prev_d_pre, numeric)}${field("Last year's D Term, after housing", "prev_d_post", b.prev_d_post, numeric)}
       </div>
@@ -616,6 +633,8 @@ view.addEventListener("change", (e) => {
   const row = e.target.closest("[data-position]");
   if (row) {
     savePosition(row);
+  } else if (e.target.matches("[data-away]")) {
+    setAway(e.target);
   } else if (e.target.matches("[data-term]")) {
     if (leaveEdits()) { term = e.target.value; renderEnter(); } else e.target.value = term;
   } else if (e.target.matches("[data-assign]") && e.target.value) {

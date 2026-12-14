@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from attendance_import import parse_attendance
-from attendance_points import PENDING, POINTS, TODAY, all_points, attendance_points
+from attendance_points import AWAY, PENDING, POINTS, TODAY, all_points, attendance_points
 from auth import can_manage, check_manage, get_current_user, require_manager
 from database import get_db
 from excusal_rules import apply_excusals, lock_excusals
@@ -108,10 +108,11 @@ def get_attendance(kind: Kind, user=Depends(get_current_user)):
             FROM attendance_marks m
             JOIN attendance_sessions s ON s.id = m.session_id
             JOIN attendance_rules r ON r.type = s.type
-            WHERE r.kind = %s
+            JOIN brothers b ON b.id = m.brother_id
+            WHERE r.kind = %s AND NOT {AWAY}
             """, (kind,)).fetchall()
         brothers = conn.execute(
-            "SELECT id, last_name, first_name, new_member FROM brothers").fetchall()
+            "SELECT id, last_name, first_name, new_member, iqp_term FROM brothers").fetchall()
         today = conn.execute(f"SELECT {TODAY} AS today").fetchone()["today"]
     marks = {session["id"]: {} for session in sessions}
     for r in rows:

@@ -38,8 +38,10 @@ export function weeks() {
 
 export const person = (id) => state.data.brothers.find((b) => b.id === id);
 export const nameOf = (id) => esc(person(id)?.last_name ?? "Someone");
+/** Away on IQP for the term being shown. */
+export const isAway = (id) => Boolean(state.data.calendar) && person(id)?.iqp_term === state.data.calendar.term;
 /** The new members who go along with this brother. */
-export const littles = (id) => state.data.brothers.filter((b) => b.new_member && b.big_id === id);
+export const littles = (id) => state.data.brothers.filter((b) => b.new_member && b.big_id === id && !isAway(b.id));
 export const spotById = (id) => state.data.spots.find((s) => s.id === id);
 export const isOff = (day) => state.data.days_off.includes(day);
 export const inWeek = (s, week) => s.day >= week && s.day <= addDays(week, 6);
@@ -69,7 +71,7 @@ export const people = (list) => [...list].sort((a, b) => a.last_name.localeCompa
 /** People on the meal plan who still need to sign up that week. */
 export function stillNeed(week) {
   const { calendar, meal_plan, week_excusals, spots } = state.data;
-  return meal_plan.filter((id) => !person(id)?.new_member && !week_excusals.some((e) => e.week === week && e.brother_id === id)
+  return meal_plan.filter((id) => !person(id)?.new_member && !isAway(id) && !week_excusals.some((e) => e.week === week && e.brother_id === id)
     && spots.filter((s) => s.brother_id === id && inWeek(s, week)).length < calendar.per_week)
     .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
 }

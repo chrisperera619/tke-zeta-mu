@@ -1,5 +1,6 @@
 """Points from the Wash/Wait On calendars. They go in the Wash/Waiton column on the Points page."""
 CATEGORY = "wash_waiton"
+TODAY = "(now() AT TIME ZONE 'America/New_York')::date"
 
 # w = wash_spots, c = wash_calendars, f = wash_days_off, l = wash_little_marks
 JOIN = """wash_spots w JOIN wash_calendars c ON c.id = w.calendar_id
@@ -36,6 +37,17 @@ def wash_points(conn):
 
 def wash_terms(conn):
     return {(r["term"], CATEGORY) for r in conn.execute("SELECT DISTINCT term FROM wash_calendars").fetchall()}
+
+
+def clear_away_spots(conn):
+    """Open up the coming spots of anyone away on IQP that term. Jobs they already did stay."""
+    return len(conn.execute(
+        f"""
+        DELETE FROM wash_spots w USING wash_calendars c, brothers b
+        WHERE c.id = w.calendar_id AND b.id = w.brother_id AND b.iqp_term = c.term
+            AND NOT c.closed AND w.status = 'planned' AND w.day >= {TODAY}
+        RETURNING w.id
+        """).fetchall())
 
 
 def read_wash(conn):

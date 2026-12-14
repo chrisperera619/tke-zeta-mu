@@ -146,8 +146,12 @@ def add_to_job(conn, calendar, spot, brother_id, **extra):
     return True
 
 
-def check_brothers(conn, ids):
-    """New members only do jobs with their big, so they can't be put on one themselves."""
+def check_brothers(conn, ids, calendar):
+    """New members only do jobs with their big, and people on IQP are away, so neither can be put on one."""
+    away = conn.execute("SELECT last_name FROM brothers WHERE id = ANY(%s) AND iqp_term = %s ORDER BY 1",
+                        (list(ids), calendar["term"])).fetchall()
+    if away:
+        raise bad(f"Away on IQP this term: {', '.join(a['last_name'] for a in away)}.")
     new = conn.execute("SELECT last_name FROM brothers WHERE id = ANY(%s) AND new_member ORDER BY 1",
                        (list(ids),)).fetchall()
     if new:
@@ -156,8 +160,11 @@ def check_brothers(conn, ids):
 
 def has_little(conn, spot, brother_id):
     """Whether this new member goes along with whoever is on the spot."""
-    return conn.execute("SELECT 1 FROM brothers WHERE id = %s AND new_member AND big_id = %s",
-                        (brother_id, spot["brother_id"])).fetchone() is not None
+    return conn.execute(
+        """
+        SELECT 1 FROM brothers b JOIN wash_calendars c ON c.id = %s
+        WHERE b.id = %s AND b.new_member AND b.big_id = %s AND b.iqp_term <> c.term
+        """, (spot["calendar_id"], brother_id, spot["brother_id"])).fetchone() is not None
 
 
 def mark_little(conn, spot, brother_id, status):
@@ -237,7 +244,7 @@ def get_wash(calendar: int | None = None, user=Depends(get_current_user)):
     with get_db() as conn:
         me, now = find_brother(conn, user), today(conn)
         brothers = conn.execute(
-            "SELECT id, last_name, first_name, new_member, big_id FROM brothers ORDER BY lower(last_name)").fetchall()
+            "SELECT id, last_name, first_name, new_member, big_id, iqp_term FROM brothers ORDER BY lower(last_name)").fetchall()
         calendars = conn.execute("SELECT * FROM wash_calendars ORDER BY starts_on DESC, id DESC").fetchall()
         result = {
             "can_edit": is_admin, "me": me, "today": now, "brothers": brothers,
@@ -285,8 +292,8 @@ def sign_up(ident: int, data: SignUpIn, user=Depends(get_current_user)):
         me = my_brother(conn, user)
         if not me:
             raise bad("Pick your name first.")
-        check_brothers(conn, (me,))
         calendar = open_calendar(conn, ident)
+        check_brothers(conn, (me,), calendar)
         check_meal(calendar, data)
         if data.day < today(conn):
             raise bad("That day is over.")
@@ -395,7 +402,7 @@ def assign_spot(ident: int, data: AssignIn, user=Depends(require_admin)):
         if data.brother_id is not None:
             name = brother_names(conn, (data.brother_id,))[data.brother_id]
             result = f"is {name}"
-            check_brothers(conn, (data.brother_id,))
+            check_brothers(conn, (data.brother_id,), calendar)
             if conn.execute(
                     """SELECT 1 FROM wash_spots WHERE calendar_id = %s AND day = %s AND meal = %s AND job = %s
                        AND brother_id = %s""", (*here, data.brother_id)).fetchone():
@@ -416,10 +423,10 @@ def week_needs(conn, calendar, week):
         SELECT p.brother_id, (SELECT count(*) FROM wash_spots w WHERE w.calendar_id = p.calendar_id
                 AND w.brother_id = p.brother_id AND w.day BETWEEN %(week)s::date AND %(week)s::date + 6) AS spots
         FROM wash_meal_plan p JOIN brothers b ON b.id = p.brother_id AND NOT b.new_member
-        WHERE p.calendar_id = %(calendar)s AND NOT EXISTS (
+        WHERE p.calendar_id = %(calendar)s AND b.iqp_term <> %(term)s AND NOT EXISTS (
             SELECT 1 FROM wash_week_excusals e
             WHERE e.calendar_id = p.calendar_id AND e.week = %(week)s AND e.brother_id = p.brother_id)
-        """, {"week": week, "calendar": calendar["id"]}).fetchall()
+        """, {"week": week, "calendar": calendar["id"], "term": calendar["term"]}).fetchall()
     return {r["brother_id"]: calendar["per_week"] - r["spots"]
             for r in rows if r["spots"] < calendar["per_week"]}
 

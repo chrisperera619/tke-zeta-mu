@@ -8,6 +8,7 @@ from auth import require_admin
 from database import get_db
 from points import Term, brother_names, delete, insert, log, update
 from wash import bad, check_brothers, check_week, link_account, open_calendar, runs, short
+from wash_points import clear_away_spots
 
 router = APIRouter(prefix="/api/wash")
 
@@ -103,6 +104,7 @@ def edit_calendar(ident: int, data: CalendarIn, user=Depends(require_admin)):
             raise bad(f"People are signed up for {len(lost)} of the spots that would remove, starting with "
                       f"{lost[0]['meal']} on {short(lost[0]['day'])}. Take them off the calendar first.")
         update(conn, "wash_calendars", ident, values)
+        clear_away_spots(conn)
         log(conn, user,
             f"Changed Wash/Wait On calendar {values['name']}: {short(data.starts_on)} to {short(data.ends_on)}, "
             f"points {data.points_done:+d} done, {data.points_solo:+d} solo, {data.points_missed:+d} missed")
@@ -132,9 +134,13 @@ def set_meal_plan(ident: int, data: PeopleIn, user=Depends(require_admin)):
     with get_db() as conn:
         calendar = open_calendar(conn, ident)
         names = brother_names(conn, data.brother_ids)
-        check_brothers(conn, data.brother_ids)
+        check_brothers(conn, data.brother_ids, calendar)
+        # People away on IQP aren't on the form, so leave them as they are for when they're back.
         before = {r["brother_id"] for r in conn.execute(
-            "DELETE FROM wash_meal_plan WHERE calendar_id = %s RETURNING brother_id", (ident,)).fetchall()}
+            """
+            DELETE FROM wash_meal_plan p USING brothers b
+            WHERE p.calendar_id = %s AND b.id = p.brother_id AND b.iqp_term <> %s RETURNING p.brother_id
+            """, (ident, calendar["term"])).fetchall()}
         with conn.cursor() as cur:
             cur.executemany("INSERT INTO wash_meal_plan (calendar_id, brother_id) VALUES (%s, %s)",
                             [(ident, person) for person in names])

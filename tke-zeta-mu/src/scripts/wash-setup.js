@@ -1,7 +1,7 @@
 // The Points and Setup tabs on the Wash/Wait On page.
 import { LINK, dialogForm, plural, readNames, values, view } from "./page.js";
 import { CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, esc, field, options, showMessage } from "./ui.js";
-import { WEEKDAYS, change, everyone, here, isOff, nameOf, people, person, send, shortDay, state } from "./wash-data.js";
+import { WEEKDAYS, change, everyone, here, isAway, isOff, nameOf, people, person, send, shortDay, state } from "./wash-data.js";
 
 /* ---------- Points ---------- */
 
@@ -14,7 +14,7 @@ export function pointsHtml() {
     const row = { id: b.id, assigned: mine.length, done: sum("done"), solo: sum("solo"), missed: sum("missed"),
       excused: mine.filter((s) => s.status === "excused" || isOff(s.day)).length, manual: adjustments[b.id] ?? 0 };
     return { ...row, total: row.done + row.solo + row.missed + row.manual };
-  }).filter((r) => r.assigned || r.manual || meal_plan.includes(r.id));
+  }).filter((r) => r.assigned || r.manual || (meal_plan.includes(r.id) && !isAway(r.id)));
   const number = (n, color) => `<td class="${TD} tabular-nums ${n ? color : "text-zinc-500"}">${n}</td>`;
   return `<p class="mb-4 text-sm text-zinc-400">These go into Wash/Waiton for ${terms.find((t) => t.key === calendar.term).label} on the Points page by themselves. Done is worth ${calendar.points_done}, solo is ${calendar.points_solo} and missed is ${calendar.points_missed}.</p>
     <div class="${WRAP}"><table class="${TABLE}"><thead><tr>${["Name", "Total", "Spots", "Done", "Solo", "Missed", "Excused", "Manual"].map((h) => `<th class="${TH}">${h}</th>`).join("")}</tr></thead>
@@ -29,11 +29,13 @@ export function pointsHtml() {
 
 function mealPlanHtml() {
   const { brothers, calendar, meal_plan } = state.data;
-  const group = brothers.filter((b) => !b.new_member);
+  const group = brothers.filter((b) => !b.new_member && !isAway(b.id));
+  const away = brothers.filter((b) => isAway(b.id)).map((b) => esc(b.last_name));
   const on = group.filter((b) => meal_plan.includes(b.id)).length;
   return `<form data-form="meal-plan" class="${CARD} mb-6">
     <h2 class="mb-1 text-lg font-bold">Meal plan (<span id="plan-count">${on}</span>)</h2>
     <p class="mb-3 text-sm text-zinc-400">Everyone ticked has to sign up for ${calendar.per_week} a week. New members aren't listed, because they go with their big. Press Save when you're done.</p>
+    ${away.length ? `<p class="mb-3 text-sm text-amber-300">Away on IQP: ${away.join(", ")}.</p>` : ""}
     <div class="mb-4 grid max-h-80 grid-cols-2 gap-1 overflow-y-auto text-sm sm:grid-cols-4">${people(group).map((b) => `<label class="flex items-center gap-2"><input type="checkbox" name="who" value="${b.key}" data-change="plan-count" ${meal_plan.includes(b.key) ? "checked" : ""} class="accent-red-600" />${b.label}</label>`).join("")}</div>
     <details class="mb-4 text-sm"><summary class="cursor-pointer font-semibold">Paste a list of names instead</summary>
       <textarea id="plan-names" rows="4" aria-label="Last names, one per line" placeholder="Copy the Meal Plan Bros column from the sheet and paste it here" class="${INPUT} my-2 block w-full"></textarea>
@@ -43,7 +45,7 @@ function mealPlanHtml() {
 
 function bigsHtml() {
   const { brothers } = state.data;
-  const list = people(brothers.filter((b) => !b.new_member));
+  const list = people(brothers.filter((b) => !b.new_member)).map((b) => (isAway(b.key) ? { ...b, label: `${b.label} (away on IQP)` } : b));
   const news = people(brothers.filter((b) => b.new_member));
   return `<section class="${CARD} mb-6 text-sm"><h2 class="mb-1 text-lg font-bold">New members and their bigs (${news.length})</h2>
     <p class="mb-3 text-zinc-400">New members do every job their big is on. They don't sign up, but they get points like their big once you approve them. ${news.length ? "" : "To add some, tick New member for them on the Points page."}</p>
@@ -131,7 +133,7 @@ export const setupActions = {
       const found = byName(name);
       const box = found && view.querySelector(`[name=who][value="${found.id}"]`);
       if (box) box.checked = true;
-      else missing.push(name);
+      else if (!found || !isAway(found.id)) missing.push(name);
     }
     countTicks();
     document.getElementById("plan-missing").textContent = missing.length ? `Couldn't find: ${missing.join(", ")}. Check the spelling on the Points page.` : "All found. Press Save meal plan.";

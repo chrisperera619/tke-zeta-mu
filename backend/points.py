@@ -9,7 +9,7 @@ from auth import get_current_user, require_admin
 from database import get_db
 from points_calc import CATEGORIES, TERMS, compute
 from points_import import ImportProblem, normalize, parse_housing, parse_inputs
-from wash_points import read_wash, restore_wash
+from wash_points import clear_away_spots, read_wash, restore_wash
 
 # Any logged-in member can read. Every route that changes something uses require_admin.
 router = APIRouter(prefix="/api/points")
@@ -45,6 +45,10 @@ class BrotherIn(BaseModel):
     iqp_weeks: int = Field(default=0, ge=0, le=52)
     prev_d_pre: int = points_field(default=0)
     prev_d_post: int = points_field(default=0)
+
+
+class AwayIn(BaseModel):
+    iqp_term: Literal["", "A", "B", "C", "D"]
 
 
 class Entry(BaseModel):
@@ -201,9 +205,21 @@ def edit_brother(ident: int, data: BrotherIn, user=Depends(require_admin)):
                 log(conn, user, f"Edited {before['last_name']}: {', '.join(changes)}")
             if not values["in_house"]:
                 conn.execute("DELETE FROM room_assignments WHERE brother_id = %s", (ident,))
+            clear_away_spots(conn)
     except psycopg.errors.UniqueViolation:
         raise duplicate_name(values["last_name"])
     return {"id": ident}
+
+
+@router.put("/brothers/{ident}/iqp")
+def set_away(ident: int, data: AwayIn, user=Depends(require_admin)):
+    """Put someone away on IQP for a term, or bring them back."""
+    with get_db() as conn:
+        name = brother_names(conn, (ident,))[ident]
+        update(conn, "brothers", ident, data.model_dump())
+        cleared = clear_away_spots(conn)
+        log(conn, user, f"{name} is {f'away on IQP for {TERM_LABELS[data.iqp_term]}' if data.iqp_term else 'not away on IQP'}")
+    return {"cleared": cleared}
 
 
 @router.delete("/brothers/{ident}")
@@ -423,6 +439,7 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
                 if e["brother_id"] in moved:
                     insert(conn, "excusals", {**e, "brother_id": moved[e["brother_id"]]})
             restore_wash(conn, wash, moved)
+            clear_away_spots(conn)
             for p in positions:
                 insert(conn, "positions", {
                     **p,

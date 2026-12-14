@@ -2,7 +2,7 @@
 import { LINK, SMALL, dialog, dialogForm, openDialog, plural, runPage, tabsEl, values, view } from "./page.js";
 import { CARD, INPUT, PLAIN, PRIMARY, button, choice, esc, options, showMessage, tabButton } from "./ui.js";
 import {
-  JOBS, MEALS, STATUS, WEEKDAYS, addDays, change, here, isOff, jobLabel, look, nameOf, notMarked, onSpot, people, person,
+  JOBS, MEALS, STATUS, WEEKDAYS, addDays, change, here, isAway, isOff, jobLabel, look, nameOf, notMarked, onSpot, people, person,
   refresh, send, setDraw, shortDay, spotById, spotLabel, spotsText, state, stillNeed, toApprove, weekday, weeks,
 } from "./wash-data.js";
 import { pointsHtml, setupActions, setupChanges, setupForms, setupHtml } from "./wash-setup.js";
@@ -50,12 +50,13 @@ function withBigHtml(me, big) {
 function mineHtml() {
   const { me, calendar, spots, meal_plan, week_excusals, today } = state.data;
   if (!me) return pickNameHtml();
-  if (person(me).new_member) return withBigHtml(me, person(me).big_id);
+  if (person(me).new_member && !isAway(me)) return withBigHtml(me, person(me).big_id);
   const { week } = state;
   const mine = spots.filter((s) => s.brother_id === me && toShow(s));
   const done = spots.filter((s) => s.brother_id === me && s.day >= week && s.day <= addDays(week, 6)).length;
   const short = calendar.per_week - done;
-  const status = !meal_plan.includes(me) ? "You're not on the meal plan, so you don't have to sign up. You still can."
+  const status = isAway(me) ? "You're away on IQP this term, so you don't have wash or wait on."
+    : !meal_plan.includes(me) ? "You're not on the meal plan, so you don't have to sign up. You still can."
     : week_excusals.some((e) => e.week === week && e.brother_id === me) ? "You're excused this week."
       : short <= 0 ? "You're all set this week."
         : `<b class="text-red-400">You still need to sign up for ${short} this week.</b>${addDays(week, 6) >= today ? " If you don't, you may be put in an open spot." : ""}`;
@@ -87,7 +88,7 @@ function seatHtml(day, meal, job, seat, first) {
   const label = `aria-label="${can_edit ? "Put someone on" : "Sign up for"} ${WEEKDAYS[weekday(day)]} ${jobLabel({ meal, job })}"`;
   const open = `${CHIP} border-dashed border-zinc-600 text-zinc-300 hover:border-red-500 hover:text-white`;
   if (can_edit) return button("+ Add", "edit-seat", open, `${at} ${label}`);
-  const canSign = me && !person(me).new_member && day >= today && first && !onJob.some((x) => x.brother_id === me);
+  const canSign = me && !person(me).new_member && !isAway(me) && day >= today && first && !onJob.some((x) => x.brother_id === me);
   return canSign ? button("+ Sign up", "sign-up", open, `${at} ${label}`) : `<span class="${CHIP} border-zinc-800 text-zinc-500">Open</span>`;
 }
 
@@ -177,7 +178,7 @@ function seatDialog({ day, meal, job, seat }) {
   const { spots, brothers, calendar, today } = state.data;
   const s = spots.find((x) => x.day === day && x.meal === meal && x.job === job && x.seat === Number(seat));
   const title = spotLabel({ day, meal, job });
-  const list = people(brothers.filter((b) => !b.new_member));
+  const list = people(brothers.filter((b) => !b.new_member && !isAway(b.id)));
   const marks = MARKS.filter(([status]) => status === "excused" || day <= today);
   openDialog(`<h2 class="text-xl font-bold mb-1">${title}</h2>
     ${!s ? '<p class="mb-4 text-zinc-400">Nobody is on this spot.</p>' : `<div class="mb-5 mt-3 text-sm">${calendar.closed ? peopleHtml(s, []) : `${day <= today ? `<p class="mb-3">${bothButton(s)}</p>` : ""}${peopleHtml(s, marks, true)}`}</div>`}

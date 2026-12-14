@@ -109,6 +109,11 @@ function render() {
 const empty = () => `<p class="${CARD} text-zinc-400">No ${EVENTS} yet.${data.can_edit
   ? ` Add one under ${isParty ? "Work Parties" : "Meetings"}, or bring in the spreadsheet under Points &amp; Import.` : ""}</p>`;
 
+function awayHtml(key) {
+  const names = data.brothers.filter((b) => b.iqp_term === key).map((b) => esc(b.last_name));
+  return names.length ? `<p class="mb-4 text-sm text-zinc-400">Away on IQP in ${termLabel(key)}: ${names.join(", ")}.</p>` : "";
+}
+
 /* ---------- Totals ---------- */
 
 function renderTotals() {
@@ -158,6 +163,7 @@ function renderTotals() {
       <p class="text-sm text-zinc-400 pb-2">P present, E excused, IQP away, A absent.
         <span class="text-red-400 font-semibold">Red name</span>: in danger of a strike this term for being under 50% attendance${isParty ? "" : " or missing a ritual unexcused"}.</p>
     </div>
+    ${awayHtml(term)}
     ${events.length ? `<div class="${WRAP} max-h-[75vh] overflow-y-auto"><table class="${TABLE}">
       <thead class="sticky top-0 z-20"><tr><th class="${TH} sticky left-0">Brother</th>
         ${groups.map((g) => `<th class="${TH} text-right">${groupLabel(g)}</th>`).join("")}
@@ -275,6 +281,7 @@ function renderEvent() {
         <p class="text-sm text-zinc-400">${termLabel(s.term)}. ${pointsText(s)}${s.held_on >= data.today && !s.optional ? " Absences start counting the day after." : ""}</p></div>
       ${edit ? button("Edit details", "edit-event", PLAIN, `data-id="${s.id}"`) : ""}
     </div>
+    ${awayHtml(s.term)}
     <div id="stats" class="mb-4">${statsHtml(s)}</div>
     ${isParty ? "" : `<section class="${CARD} mb-4 text-sm space-y-2"><h3 class="font-semibold text-base text-zinc-100">Voting</h3>
       <div id="voting" class="space-y-1">${votingHtml(s)}</div>
