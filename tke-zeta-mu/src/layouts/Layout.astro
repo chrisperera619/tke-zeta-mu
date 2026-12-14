@@ -56,6 +56,7 @@ const navLinks = [
             <span class="font-semibold text-sm">Manage Users</span>
             <button id="close-approvals" class="text-zinc-400 hover:text-zinc-100 text-xs">Close</button>
           </div>
+          <p id="approvals-error" role="alert" class="hidden text-xs text-red-400"></p>
           <div id="approvals-list" class="space-y-3 text-sm"></div>
         </div>
       </header>
@@ -122,13 +123,20 @@ const navLinks = [
             `).join("")
           : `<p class="text-xs text-zinc-500">No pending requests.</p>`;
 
+        const levels = [["member", "Member"], ["work_party", "Work Party only"], ["admin", "Admin"]];
         const approvedHtml = approved.map((u) => `
           <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 gap-2">
             <div class="min-w-0">
               <p class="font-medium text-zinc-100 truncate">
-                ${esc(u.name)} ${u.role === "admin" ? '<span class="text-xs text-red-400">(Admin)</span>' : ""}
+                ${esc(u.name)} ${u.id === currentUserId ? '<span class="text-xs text-red-400">(You, Admin)</span>' : ""}
               </p>
               <p class="text-xs text-zinc-400 truncate">${esc(u.email)}</p>
+              ${u.id !== currentUserId ? `
+                <select data-id="${u.id}" data-name="${esc(u.name)}" data-role="${esc(u.role)}" aria-label="Access for ${esc(u.name)}"
+                  class="set-role scheme-dark mt-1.5 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs ${u.role === "member" ? "text-zinc-300" : "text-red-400"}">
+                  ${levels.map(([key, label]) => `<option value="${key}" ${key === u.role ? "selected" : ""}>${label}</option>`).join("")}
+                </select>
+              ` : ""}
             </div>
             ${u.id !== currentUserId ? `
               <button data-id="${u.id}" data-name="${esc(u.name)}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold shrink-0">
@@ -145,7 +153,7 @@ const navLinks = [
           </div>
           <div class="space-y-2 pt-3 border-t border-zinc-800">
             <p class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Active Members (${approved.length})</p>
-            <div class="space-y-2 max-h-60 overflow-y-auto">${approvedHtml}</div>
+            <div class="space-y-2 max-h-[55vh] overflow-y-auto">${approvedHtml}</div>
           </div>
         `;
 
@@ -155,6 +163,44 @@ const navLinks = [
               method: "POST",
               credentials: "include",
             });
+            loadUsers(badgeEl, currentUserId);
+          });
+        });
+
+        document.querySelectorAll(".set-role").forEach((select) => {
+          select.addEventListener("change", async () => {
+            const { id, name, role } = select.dataset;
+            const errorEl = document.getElementById("approvals-error");
+            errorEl.classList.add("hidden");
+            const effect = {
+              admin: `Make ${name} an admin? They'll be able to change everything, including points and who has access.`,
+              work_party: `Give ${name} access to Work Party only? They'll be able to change everything on the Work Party page and nothing else.`,
+              member: `Make ${name} a regular member? They won't be able to change anything.`,
+            }[select.value];
+            if (!confirm(effect)) {
+              select.value = role;
+              return;
+            }
+            select.disabled = true;
+            let problem = "";
+            try {
+              const res = await fetch(`${API}/api/admin/users/${id}/role`, {
+                method: "PUT",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ role: select.value }),
+              });
+              if (!res.ok) problem = (await res.json().catch(() => ({}))).detail ?? "That didn't save. Try again.";
+            } catch {
+              problem = "Could not reach the server. Try again.";
+            }
+            if (problem) {
+              select.value = role;
+              select.disabled = false;
+              errorEl.textContent = problem;
+              errorEl.classList.remove("hidden");
+              return;
+            }
             loadUsers(badgeEl, currentUserId);
           });
         });
@@ -171,7 +217,7 @@ const navLinks = [
         });
       }
 
-      // Pop-up for admins when excusals need a decision. Closing it hides it until a newer one arrives.
+      // Pop-up for admins, and the pylortes for work parties, when excusals need a decision. Closing it hides it until a newer one arrives.
       const alertEl = document.getElementById("excusal-alert");
       const SEEN = "excusals-seen";
       let waiting = {};
@@ -253,8 +299,8 @@ const navLinks = [
               });
               navAuth.appendChild(approveToggle);
               loadUsers(approveToggle, user.id);
-              watchExcusals();
             }
+            if (user.role === "admin" || user.role === "work_party") watchExcusals();
 
             const logoutBtn = document.createElement("button");
             logoutBtn.className = "text-zinc-400 hover:text-red-400 text-sm";

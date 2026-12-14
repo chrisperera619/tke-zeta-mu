@@ -6,11 +6,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from pwdlib import PasswordHash
 from attendance import router as attendance_router
-from auth import get_current_user
+from auth import ROLES, get_current_user, require_admin
 from database import get_db, init_db
 from excusals import router as excusals_router
-from points import router as points_router
+from points import log, router as points_router
 from pathlib import Path
+from typing import Literal
 from fastapi.staticfiles import StaticFiles
 
 init_db()
@@ -36,6 +37,9 @@ class SignUpRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
+
+class RoleRequest(BaseModel):
+    role: Literal["member", "work_party", "admin"]
 
 @app.post("/api/signup")
 def signup(data: SignUpRequest):
@@ -119,6 +123,21 @@ def approve_user(user_id: int, user=Depends(get_current_user)):
         conn.execute("UPDATE users SET approved = 1 WHERE id = %s", (user_id,))
         conn.commit()
     return {"message": f"User {user_id} approved"}
+
+@app.put("/api/admin/users/{user_id}/role")
+def set_user_role(user_id: int, data: RoleRequest, user=Depends(require_admin)):
+    # Not being able to change your own also means there's always an admin left.
+    if user_id == user["id"]:
+        raise HTTPException(status_code=400, detail="You cannot change your own access")
+    with get_db() as conn:
+        changed = conn.execute(
+            "UPDATE users SET role = %s WHERE id = %s AND approved = 1 RETURNING name",
+            (data.role, user_id),
+        ).fetchone()
+        if not changed:
+            raise HTTPException(status_code=404, detail="That account is gone or not approved yet")
+        log(conn, user, f"Set {changed['name']}'s website access to {ROLES[data.role]}")
+    return {"id": user_id, "role": data.role}
 
 @app.delete("/api/admin/users/{user_id}")
 def delete_user(user_id: int, user=Depends(get_current_user)):

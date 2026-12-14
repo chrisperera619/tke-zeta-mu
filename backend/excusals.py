@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from attendance_points import TODAY
-from auth import get_current_user, require_admin
+from auth import can_manage, check_manage, get_current_user, require_manager
 from database import get_db
 from excusal_rules import apply_excusals, lock_excusals, undo_excusal
 from points import GONE, brother_names, insert, log
@@ -51,7 +51,7 @@ def likely_brother(user, brothers, own):
 
 
 @router.get("/waiting")
-def get_waiting(user=Depends(require_admin)):
+def get_waiting(user=Depends(require_manager)):
     """How many requests need a decision on each page, for the pop-up."""
     with get_db() as conn:
         rows = conn.execute(
@@ -60,7 +60,8 @@ def get_waiting(user=Depends(require_admin)):
             FROM excusals e JOIN attendance_rules r ON r.type = e.type
             WHERE e.status = 'pending' GROUP BY r.kind
             """).fetchall()
-    return {row["kind"]: {"waiting": row["waiting"], "newest": row["newest"]} for row in rows}
+    return {row["kind"]: {"waiting": row["waiting"], "newest": row["newest"]}
+            for row in rows if can_manage(user, row["kind"])}
 
 
 @router.get("/{kind}")
@@ -83,7 +84,7 @@ def get_excusals(kind: Kind, user=Depends(get_current_user)):
             "SELECT brother_id FROM excusals WHERE user_id = %s ORDER BY id DESC LIMIT 1",
             (user["id"],)).fetchall()
         result = {"mine": mine, "me": likely_brother(user, brothers, own)}
-        if user["role"] == "admin":
+        if can_manage(user, kind):
             result["waiting"] = conn.execute(
                 query + " AND e.status = 'pending' ORDER BY e.held_on, e.id", (kind,)).fetchall()
             result["decided"] = conn.execute(
@@ -117,7 +118,8 @@ def delete_excusal(ident: int, user=Depends(get_current_user)):
         excusal = conn.execute("SELECT * FROM excusals WHERE id = %s", (ident,)).fetchone()
         if not excusal:
             raise HTTPException(status_code=404, detail=GONE)
-        if user["role"] != "admin" and excusal["user_id"] != user["id"]:
+        kind = "work_party" if excusal["type"] == "WP" else "house_meeting"
+        if not can_manage(user, kind) and excusal["user_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="You can only delete excusals you sent.")
         if excusal["status"] == "approved":
             undo_excusal(conn, excusal)
@@ -128,13 +130,14 @@ def delete_excusal(ident: int, user=Depends(get_current_user)):
 
 
 @router.put("/{ident}/decision")
-def decide_excusal(ident: int, data: DecisionIn, user=Depends(require_admin)):
+def decide_excusal(ident: int, data: DecisionIn, user=Depends(require_manager)):
     try:
         with get_db() as conn:
             lock_excusals(conn)
             before = conn.execute("SELECT * FROM excusals WHERE id = %s", (ident,)).fetchone()
             if not before:
                 raise HTTPException(status_code=404, detail=GONE)
+            check_manage(user, before["type"])
             if before["status"] == data.status:
                 return {"id": ident}
             conn.execute(

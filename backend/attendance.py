@@ -7,14 +7,15 @@ from pydantic import BaseModel, Field
 
 from attendance_import import parse_attendance
 from attendance_points import PENDING, POINTS, TODAY, all_points, attendance_points
-from auth import get_current_user, require_admin
+from auth import can_manage, check_manage, get_current_user, require_manager
 from database import get_db
 from excusal_rules import apply_excusals, lock_excusals
 from points import GONE, TERM_LABELS, Term, brother_names, insert, log, points_field, update
 from points_calc import TERMS
 from points_import import ImportProblem, normalize
 
-# Any logged-in member can read. Every route that changes something uses require_admin.
+# Any logged-in member can read. Every route that changes something uses require_manager, then
+# check_manage, because the pylortes can only change work parties.
 router = APIRouter(prefix="/api/attendance")
 
 Kind = Literal["house_meeting", "work_party"]
@@ -119,7 +120,7 @@ def get_attendance(kind: Kind, user=Depends(get_current_user)):
             "points": r["points"], "pending": r["pending"],
         }
     return {
-        "can_edit": user["role"] == "admin",
+        "can_edit": can_manage(user, kind),
         "today": today,
         "terms": [{"key": key, "label": label} for key, label in TERMS],
         "rules": rules,
@@ -129,7 +130,8 @@ def get_attendance(kind: Kind, user=Depends(get_current_user)):
 
 
 @router.post("/sessions")
-def add_session(data: SessionIn, user=Depends(require_admin)):
+def add_session(data: SessionIn, user=Depends(require_manager)):
+    check_manage(user, data.type)
     try:
         with get_db() as conn:
             lock_excusals(conn)
@@ -146,11 +148,12 @@ def add_session(data: SessionIn, user=Depends(require_admin)):
 
 
 @router.put("/sessions/{ident}")
-def edit_session(ident: int, data: SessionIn, user=Depends(require_admin)):
+def edit_session(ident: int, data: SessionIn, user=Depends(require_manager)):
     try:
         with get_db() as conn:
             lock_excusals(conn)
             before = find_session(conn, ident)
+            check_manage(user, before["type"])
             if (before["type"] == "WP") != (data.type == "WP"):
                 raise HTTPException(
                     status_code=400, detail="A work party can't be turned into a house meeting.")
@@ -177,19 +180,21 @@ def edit_session(ident: int, data: SessionIn, user=Depends(require_admin)):
 
 
 @router.delete("/sessions/{ident}")
-def remove_session(ident: int, user=Depends(require_admin)):
+def remove_session(ident: int, user=Depends(require_manager)):
     with get_db() as conn:
         session = find_session(conn, ident)
+        check_manage(user, session["type"])
         conn.execute("DELETE FROM attendance_sessions WHERE id = %s", (ident,))
         log(conn, user, f"Removed {event_name(conn, session['type'], session['held_on'])} and its attendance")
     return {"id": ident}
 
 
 @router.put("/sessions/{ident}/roll")
-def save_roll(ident: int, data: RollIn, user=Depends(require_admin)):
+def save_roll(ident: int, data: RollIn, user=Depends(require_manager)):
     """Save only the people who changed, so two admins can take attendance together."""
     with get_db() as conn:
         session = find_session(conn, ident)
+        check_manage(user, session["type"])
         names = brother_names(conn, {mark.brother_id for mark in data.marks})
         before = {r["brother_id"]: r["status"] for r in conn.execute(
             "SELECT * FROM attendance_marks WHERE session_id = %s", (ident,)).fetchall()}
@@ -219,7 +224,9 @@ def save_roll(ident: int, data: RollIn, user=Depends(require_admin)):
 
 
 @router.put("/rules")
-def edit_rules(data: RulesIn, user=Depends(require_admin)):
+def edit_rules(data: RulesIn, user=Depends(require_manager)):
+    for rule in data.rules:
+        check_manage(user, rule.type)
     with get_db() as conn:
         for rule in data.rules:
             label = conn.execute(
@@ -230,8 +237,9 @@ def edit_rules(data: RulesIn, user=Depends(require_admin)):
 
 
 @router.post("/{kind}/import")
-def import_attendance(kind: Kind, data: ImportIn, user=Depends(require_admin)):
+def import_attendance(kind: Kind, data: ImportIn, user=Depends(require_manager)):
     """Preview a pasted attendance sheet, or save it when replace is set."""
+    check_manage(user, "WP" if kind == "work_party" else "HM")
     try:
         events, people = parse_attendance(data.text, kind)
     except ImportProblem as problem:
