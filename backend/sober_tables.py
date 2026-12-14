@@ -24,8 +24,12 @@ TABLES = """
     -- Who can be picked as an officer or risk manager. The rush chair is left off the exec list.
     CREATE TABLE IF NOT EXISTS sober_roles (
         brother_id INTEGER PRIMARY KEY REFERENCES brothers(id) ON DELETE CASCADE,
-        role TEXT NOT NULL CHECK (role IN ('prytanis', 'exec', 'risk', 'past_risk'))
+        role TEXT NOT NULL
     );
+    -- Replaced each time, because the first version didn't allow past officers.
+    ALTER TABLE sober_roles DROP CONSTRAINT IF EXISTS sober_roles_role_check;
+    ALTER TABLE sober_roles ADD CONSTRAINT sober_roles_role_check
+        CHECK (role IN ('prytanis', 'exec', 'past_exec', 'risk', 'past_risk'));
 """
 
 

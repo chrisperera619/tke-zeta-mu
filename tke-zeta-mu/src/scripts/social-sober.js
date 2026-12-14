@@ -75,11 +75,11 @@ function mineHtml() {
   return me && next.length ? `<p class="${CARD} mb-6 p-4! text-center text-sm">You're sober on ${next.map((d) => `<b class="text-white">${day(d.held_on)}</b> (${title(d)})`).join(", ")}.</p>` : "";
 }
 
-/** Like the sheet's list, people who haven't been a sober brother yet. Exec, risk managers and new members don't have to. */
+/** Like the sheet's list, people who haven't been a sober brother yet. Officers and risk managers, current or past, and new members don't have to. */
 function neededHtml() {
   const list = state.sober.people.filter((p) => !p.new_member && !p.role && !duties(p.id, "brother"));
   return `<details class="${CARD} mt-6 text-sm"><summary class="cursor-pointer font-semibold text-zinc-100">Still need to do a sober duty this year (${list.length})</summary>
-    <p class="my-3 text-zinc-400">Exec, current and past risk managers, and new members aren't listed.</p>
+    <p class="my-3 text-zinc-400">Current and past officers and risk managers, and new members, aren't listed.</p>
     <ul class="grid grid-cols-2 gap-1 sm:grid-cols-4 lg:grid-cols-6">${list.map((p) => `<li>${esc(p.last_name)}</li>`).join("")}</ul></details>`;
 }
 
@@ -148,7 +148,8 @@ async function save(task, id) {
 
 /* ---------- Exec board and risk managers ---------- */
 
-const LISTS = [["prytanis", "Prytanis", "Always sober at parties."], ["exec", "Rest of the exec board", "Leave out the rush chair."], ["risk", "Risk managers", ""],
+const LISTS = [["prytanis", "Prytanis", "Always sober at parties."], ["exec", "Rest of the exec board", "Leave out the rush chair."],
+  ["past_exec", "Past officers", "They don't have to be a sober brother."], ["risk", "Risk managers", ""],
   ["past_risk", "Past risk managers", "They don't have to be a sober brother."]];
 
 /** The exec board from the home page, without rush chairs. */
@@ -248,7 +249,7 @@ export const soberForms = {
   },
   async "sober-people"() {
     const list = (role) => Object.keys(roles).filter((id) => roles[id] === role).map(Number);
-    await save(() => send("PUT", "/sober/people", { prytanis: list("prytanis")[0] ?? null, exec: list("exec"), risk: list("risk"), past_risk: list("past_risk") }));
+    await save(() => send("PUT", "/sober/people", { prytanis: list("prytanis")[0] ?? null, exec: list("exec"), risk: list("risk"), past_risk: list("past_risk"), past_exec: list("past_exec") }));
     showMessage("Saved. Dates that are already on the calendar stay the same.");
   },
   async "sober-paste"(form) {

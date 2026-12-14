@@ -54,6 +54,7 @@ class PeopleIn(BaseModel):
     exec: list[int] = Field(max_length=100)
     risk: list[int] = Field(max_length=100)
     past_risk: list[int] = Field(max_length=500)
+    past_exec: list[int] = Field(default=[], max_length=500)
 
 
 class PasteIn(BaseModel):
@@ -88,7 +89,7 @@ def pick(conn, night, role):
         FROM brothers b LEFT JOIN sober_roles r ON r.brother_id = b.id
         """, (role, start, start.replace(year=start.year + 1))).fetchall()
     on = {s["brother_id"] for s in spots}
-    # Exec, risk managers and new members don't have to be a sober brother.
+    # Officers and risk managers, current or past, and new members don't have to be a sober brother.
     wanted = {"officer": ("prytanis", "exec"), "risk": ("risk",), "brother": (None,)}[role]
     free = [p for p in people if p["role"] in wanted and p["id"] not in on and p["iqp_term"] != term_of(night["held_on"])
             and not (role == "brother" and p["new_member"])]
@@ -205,7 +206,7 @@ def pick_spots(ident: int, data: PickIn, user=Depends(require_social_chair)):
 @router.put("/people")
 def save_people(data: PeopleIn, user=Depends(require_social_chair)):
     rows = [(data.prytanis, "prytanis")] if data.prytanis else []
-    rows += [(ident, role) for role in ("exec", "risk", "past_risk") for ident in getattr(data, role)]
+    rows += [(ident, role) for role in ("exec", "past_exec", "risk", "past_risk") for ident in getattr(data, role)]
     if len({ident for ident, _ in rows}) != len(rows):
         raise bad("Someone is on more than one list.")
     with get_db() as conn:
