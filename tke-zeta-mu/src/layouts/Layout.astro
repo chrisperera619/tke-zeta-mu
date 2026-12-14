@@ -195,7 +195,7 @@ const navLinks = [
             } : {
               admin: `Make ${name} an admin? They'll be able to change everything, including points and who has access.`,
               work_party: `Give ${name} access to Work Party only? They'll be able to change everything on the Work Party page and nothing else.`,
-              new_member: `Make ${name} a new member? They'll only be able to look at Points, House Meeting (both without ritual), Work Party, Wash/Wait On, House Jobs and Social, and send excusals. They won't see Rush or be able to change anything else.`,
+              new_member: `Make ${name} a new member? They'll only be able to look at Points, House Meeting (both without ritual), Work Party, Wash/Wait On, House Jobs and Social events, and send excusals. They won't see Rush or be able to change anything else.`,
               member: role === "new_member" ? `Make ${name} a full member? They'll see ritual and Rush, and be able to sign up for jobs.`
                 : `Make ${name} a regular member? They'll lose admin and Work Party access.`,
             })[select.value];

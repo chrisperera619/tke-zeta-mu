@@ -22,10 +22,8 @@ NEW_MEMBER_CAN = {
     ("DELETE", "/api/excusals/{ident}"),   # only their own
     ("GET", "/api/wash"),
     ("GET", "/api/jobs"),
-    ("GET", "/api/social"),
+    ("GET", "/api/social"),                # events only, not sober duty or payments
     ("GET", "/api/social/parties/{ident}"),
-    ("GET", "/api/social/payments"),
-    ("GET", "/api/social/sober"),
     ("GET", "/api/photos/{key}"),          # only party photos
 }
 

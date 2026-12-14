@@ -260,7 +260,7 @@ const groupsHtml = () => `<p class="text-sm text-zinc-400 mb-4">Save people you 
 
 export function render() {
   const { data } = state;
-  const tabs = [["parties", "Events"], ["sober", "Sober Duty"], ["payments", "Payments"], ...(data.can_add ? [["groups", "Your Groups"]] : []), ...setupTabs(data)];
+  const tabs = [["parties", "Events"], ...(data.view_only ? [] : [["sober", "Sober Duty"], ["payments", "Payments"]]), ...(data.can_add ? [["groups", "Your Groups"]] : []), ...setupTabs(data)];
   if (!tabs.some(([key]) => key === state.tab)) state.tab = "parties";
   tabsEl.innerHTML = tabs.map(([key, label]) => tabButton(key, label, key === state.tab)).join("");
   // The address remembers the party, so reloading at the door comes back to it.
