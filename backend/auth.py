@@ -9,7 +9,8 @@ def get_current_user(session_token: str | None = Cookie(default=None)):
     with get_db() as conn:
         user = conn.execute(
             """
-            SELECT u.id, u.name, u.email, u.role, u.approved
+            SELECT u.id, u.name, u.email, u.role, u.approved,
+                   u.rush_role, u.can_vote, u.social_role, u.social_adder
             FROM sessions s
             JOIN users u ON u.id = s.user_id
             WHERE s.token = %s
@@ -47,3 +48,48 @@ def require_admin(user=Depends(get_current_user)):
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     return user
+
+
+# Rush and Social each have their own levels, given out on their People tabs. Website admins can
+# do everything in both.
+def is_rush_chair(user):
+    return user["role"] == "admin" or user["rush_role"] == "chair"
+
+
+def is_interviewer(user):
+    return is_rush_chair(user) or user["rush_role"] == "interviewer"
+
+
+def is_social_chair(user):
+    return user["role"] == "admin" or user["social_role"] == "chair"
+
+
+def is_social_staff(user):
+    """People who see blacklist, duplicate and freshman warnings on guest lists."""
+    return is_social_chair(user) or user["social_role"] in ("social", "front_door")
+
+
+def can_approve_guests(user):
+    return is_social_chair(user) or user["social_role"] == "social"
+
+
+def can_add_guests(user):
+    return can_approve_guests(user) or user["social_adder"]
+
+
+def can_work_door(user):
+    return is_social_chair(user) or user["social_role"] == "front_door"
+
+
+def requires(check, message):
+    def dependency(user=Depends(get_current_user)):
+        if not check(user):
+            raise HTTPException(status_code=403, detail=message)
+        return user
+    return dependency
+
+
+require_rush_chair = requires(is_rush_chair, "Only rush chairs can do that.")
+require_interviewer = requires(is_interviewer, "Only interviewers and rush chairs can do that.")
+require_social_chair = requires(is_social_chair, "Only social chairs can do that.")
+require_social_staff = requires(is_social_staff, "You don't have access to that.")

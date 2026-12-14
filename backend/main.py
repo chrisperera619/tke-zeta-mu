@@ -9,7 +9,12 @@ from attendance import router as attendance_router
 from auth import ROLES, get_current_user, require_admin
 from database import get_db, init_db
 from excusals import router as excusals_router
+from photos import router as photos_router
 from points import log, router as points_router
+from rush import router as rush_router
+from rush_live import router as rush_live_router
+from social import router as social_router
+from social_setup import router as social_setup_router
 from pathlib import Path
 from typing import Literal
 from fastapi.staticfiles import StaticFiles
@@ -153,6 +158,11 @@ def delete_user(user_id: int, user=Depends(get_current_user)):
 app.include_router(points_router)
 app.include_router(attendance_router)
 app.include_router(excusals_router)
+app.include_router(photos_router)
+app.include_router(rush_live_router)
+app.include_router(rush_router)
+app.include_router(social_setup_router)
+app.include_router(social_router)
 
 # The Astro site lives in ../tke-zeta-mu and builds to ../tke-zeta-mu/dist.
 # Override with FRONTEND_DIST if the build output is placed elsewhere.

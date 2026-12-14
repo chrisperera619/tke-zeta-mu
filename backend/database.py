@@ -2,6 +2,8 @@ import os
 import psycopg
 from psycopg.rows import dict_row
 
+from rush_social_tables import create_tables
+
 DATABASE_URL = os.getenv("DATABASE_URL")
 
 DEFAULT_ROOMS = [
@@ -190,4 +192,5 @@ def init_db():
                 cur.executemany(
                     "INSERT INTO rooms (house, name, capacity) VALUES (%s, %s, %s)",
                     DEFAULT_ROOMS)
+            create_tables(cur)
         conn.commit()

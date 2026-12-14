@@ -2,8 +2,17 @@
 import Layout from "../layouts/Layout.astro";
 ---
 <Layout title="Social | TKE Zeta Mu">
-  <h1 class="text-3xl font-bold mb-4">Social</h1>
-  <p class="text-zinc-400">
-    Social
-  </p>
+  <h1 class="text-3xl font-bold mb-6">Social</h1>
+  <div id="app-tabs" role="tablist" aria-label="Social sections" class="flex flex-wrap gap-2 mb-6"></div>
+  <div id="app-banner" class="hidden"></div>
+  <p id="points-message" role="status" class="hidden mb-4"></p>
+  <div id="app-view" class="scheme-dark text-zinc-300">Loading...</div>
+  <dialog
+    id="app-dialog"
+    class="scheme-dark m-auto w-full max-w-lg bg-zinc-900 text-zinc-100 border border-zinc-700 rounded-2xl p-6 backdrop:bg-black/70"
+  ></dialog>
 </Layout>
+
+<script>
+  import "../scripts/social.js";
+</script>
