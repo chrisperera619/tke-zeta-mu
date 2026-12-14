@@ -144,6 +144,11 @@ def delete_user(user_id: int, user=Depends(get_current_user)):
         conn.commit()
     return {"message": f"User {user_id} removed"}
 
-FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
-if FRONTEND_DIST.exists():
+# The Astro site lives in ../tke-zeta-mu and builds to ../tke-zeta-mu/dist.
+# Override with FRONTEND_DIST if the build output is placed elsewhere.
+FRONTEND_DIST = Path(
+    os.getenv("FRONTEND_DIST", Path(__file__).resolve().parent.parent / "tke-zeta-mu" / "dist"))
+if FRONTEND_DIST.is_dir():
     app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+else:
+    print(f"WARNING: frontend build not found at {FRONTEND_DIST}; only the API will be served.")
