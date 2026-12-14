@@ -14,6 +14,7 @@ from points import log, router as points_router
 from rush import router as rush_router
 from rush_live import router as rush_live_router
 from social import router as social_router
+from social_payments import router as social_payments_router
 from social_setup import router as social_setup_router
 from pathlib import Path
 from typing import Literal
@@ -116,7 +117,7 @@ def list_all_users(user=Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Admin access required")
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT id, name, email, role, approved, created_at FROM users ORDER BY approved ASC, name ASC"
+            "SELECT id, name, email, role, social_role, approved, created_at FROM users ORDER BY approved ASC, name ASC"
         ).fetchall()
     return rows
 
@@ -161,6 +162,7 @@ app.include_router(excusals_router)
 app.include_router(photos_router)
 app.include_router(rush_live_router)
 app.include_router(rush_router)
+app.include_router(social_payments_router)
 app.include_router(social_setup_router)
 app.include_router(social_router)
 

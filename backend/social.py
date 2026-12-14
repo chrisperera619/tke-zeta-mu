@@ -12,8 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from attendance_points import TODAY
-from auth import (can_add_guests, can_approve_guests, can_work_door, get_current_user,
-                  is_social_chair, is_social_staff, require_social_chair)
+from auth import (can_add_guests, can_edit_payments, get_current_user, is_social_chair,
+                  is_social_staff, require_social_chair)
 from database import get_db
 from photos import PhotoIn, delete_with_photo, replace_photo
 from points import GONE, insert, update
@@ -184,7 +184,7 @@ def get_social(user=Depends(get_current_user)):
     return {
         "parties": result, "groups": groups, "me": user["id"], "is_chair": chair,
         "is_staff": is_social_staff(user), "can_add": can_add_guests(user),
-        "can_approve": can_approve_guests(user), "can_work_door": can_work_door(user),
+        "can_edit_payments": can_edit_payments(user),
     }
 
 
@@ -333,8 +333,8 @@ def export_guests(ident: int, user=Depends(get_current_user)):
 
 
 def check_door(user, party):
-    if not can_work_door(user):
-        raise HTTPException(status_code=403, detail="You don't have access to the front door.")
+    if not is_social_chair(user):
+        raise HTTPException(status_code=403, detail="Only social chairs can check guests in.")
     if party["is_open"]:
         raise HTTPException(status_code=400, detail="Close the guest list before using front door mode.")
 
@@ -348,7 +348,7 @@ def add_guests(ident: int, data: GuestsIn, user=Depends(get_current_user)):
     """
     chair = is_social_chair(user)
     if not can_add_guests(user):
-        raise HTTPException(status_code=403, detail="You don't have permission to add guests.")
+        raise HTTPException(status_code=403, detail="You have to pay social before you can add guests.")
     if data.door and not chair:
         raise HTTPException(status_code=403, detail="Use Vouch to add someone at the door.")
     added, waitlisted, blocked, arrived = [], [], [], []
@@ -425,7 +425,7 @@ def get_guest(conn, ident):
 
 @router.post("/guests/{ident}/approve")
 def approve_guest(ident: int, user=Depends(get_current_user)):
-    if not can_approve_guests(user):
+    if not is_social_staff(user):
         raise HTTPException(status_code=403, detail="You don't have permission to approve guests.")
     with get_db() as conn:
         guest, party = get_guest(conn, ident)

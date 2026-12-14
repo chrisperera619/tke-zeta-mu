@@ -86,8 +86,7 @@ class MembersIn(BaseModel):
 
 
 class PersonIn(BaseModel):
-    social_role: Literal["", "front_door", "social", "chair"] | None = None
-    social_adder: bool | None = None
+    social_role: Literal["", "social", "hypophetes", "chair"]
 
 
 def get_jobs_and_slots(conn):
@@ -97,7 +96,7 @@ def get_jobs_and_slots(conn):
 
 def get_people(conn):
     return conn.execute(
-        "SELECT id, name, email, role, social_role, social_adder FROM users WHERE approved = 1 ORDER BY lower(name)"
+        "SELECT id, name, email, role, social_role, paid_social, risk_manager FROM users WHERE approved = 1 ORDER BY lower(name)"
     ).fetchall()
 
 
@@ -436,25 +435,11 @@ def get_stats(ident: int, user=Depends(require_social_chair)):
 
 @router.put("/people/{ident}")
 def set_person(ident: int, data: PersonIn, user=Depends(require_social_chair)):
-    values = data.model_dump(exclude_none=True)
-    if not values:
-        raise HTTPException(status_code=400, detail="Nothing to change.")
     if ident == user["id"]:
         raise HTTPException(status_code=400, detail="You cannot change your own access")
     with get_db() as conn:
-        update(conn, "users", ident, values)
+        update(conn, "users", ident, {"social_role": data.social_role})
         name = conn.execute("SELECT name FROM users WHERE id = %s", (ident,)).fetchone()["name"]
-        if "social_role" in values:
-            label = {"": "Member", "front_door": "Front Door", "social": "Social", "chair": "Social Chair"}
-            log(conn, user, f"Set {name}'s Social access to {label[data.social_role]}")
-        if "social_adder" in values:
-            log(conn, user, f"Set {name} as {'able' if data.social_adder else 'not able'} to add party guests")
+        label = {"": "Member", "social": "Social", "hypophetes": "Hypophetes", "chair": "Social Chair"}
+        log(conn, user, f"Set {name}'s Social position to {label[data.social_role]}")
     return {"id": ident}
-
-
-@router.post("/clear-adders")
-def clear_adders(user=Depends(require_social_chair)):
-    with get_db() as conn:
-        count = conn.execute("UPDATE users SET social_adder = FALSE WHERE social_adder").rowcount
-        log(conn, user, f"Stopped all {count} members from adding party guests")
-    return {"count": count}

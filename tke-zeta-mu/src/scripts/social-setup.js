@@ -1,6 +1,8 @@
 // The Social tabs for chairs: shifts, blacklist, class years and groups, stats, people and history.
-import { CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, esc, field, options } from "./ui.js";
-import { LINK, SMALL, day, dialogForm, photo, photoField, plural, readNames, readPhoto, stat, textArea, time, values, view } from "./page.js";
+import { TABLE, TD, TH, WRAP, button, choice, esc, field, options } from "./ui.js";
+import { LINK, day, dialogForm, photo, photoField, plural, readNames, readPhoto, stat, textArea, time, values, view } from "./page.js";
+import { CARD, INPUT, PLAIN, PRIMARY, SMALL } from "./social-style.js";
+import { peoplePaidBox } from "./social-payments.js";
 import { change, render, send, state } from "./social.js";
 
 const YEARS = ["Freshmen", "Sophomores", "Juniors", "Seniors"];
@@ -66,7 +68,7 @@ function shiftsHtml() {
       <div><label class="block text-sm text-zinc-400">Sober brothers<select data-change="add-sober" class="${INPUT} block mt-1 w-full">${person(null, "Add someone...")}</select></label>
         <ul class="text-sm mt-2">${shifts.sober.map((id) => `<li class="flex gap-3 py-1"><span class="grow">${esc(state.setup.people.find((p) => p.id === id)?.name ?? "Removed account")}</span>${button("Remove", "remove-sober", LINK, `data-id="${id}"`)}</li>`).join("")}</ul></div></div>
     ${button("Save shifts", "save-shifts", PRIMARY)}${dirty ? '<span class="ml-3 text-sm text-amber-300">Not saved yet</span>' : ""}
-    <p class="text-sm text-zinc-400 mt-3">Everyone sees their own jobs on the Parties tab.</p>`;
+    <p class="text-sm text-zinc-400 mt-3">Everyone sees their own jobs on the Events tab.</p>`;
 }
 
 const jobRow = (j = { spots: 2 }) => `<li data-job="${j.id ?? ""}" class="flex gap-2 items-center"><input value="${esc(j.title)}" maxlength="100" aria-label="Job" placeholder="Outside front door" class="${INPUT} grow min-w-0" />
@@ -173,18 +175,17 @@ function statsHtml() {
 
 /* ---------- People and history ---------- */
 
-const ROLES = [{ key: "", label: "Member" }, { key: "front_door", label: "Front Door" }, { key: "social", label: "Social" }, { key: "chair", label: "Social Chair" }];
+const ROLES = [{ key: "", label: "Member" }, { key: "social", label: "Social" }, { key: "hypophetes", label: "Hypophetes" }, { key: "chair", label: "Social Chair" }];
 
-const peopleHtml = () => `<ul class="text-sm text-zinc-400 mb-4 list-disc pl-5 space-y-1"><li><strong>Front Door</strong> checks people in and sees the warnings on guest lists.</li>
-    <li><strong>Social</strong> adds guests, approves the waitlist and sees the warnings.</li><li><strong>Social Chair</strong> can do everything on this page. Website admins always can.</li>
-    <li><strong>Can add guests</strong> is for regular members, up to each party's limit.</li></ul>
-  <p class="mb-4">${button("Turn off Can add guests for everyone", "clear-adders", PLAIN)}</p>
-  <div class="${WRAP}"><table class="${TABLE}"><thead><tr>${["Name", "Social access", "Can add guests"].map((h) => `<th class="${TH}">${h}</th>`).join("")}</tr></thead>
+const peopleHtml = () => `<ul class="text-sm text-zinc-400 mb-4 list-disc pl-5 space-y-1"><li><strong>Social</strong> adds guests, approves the waitlist and sees the warnings.</li><li><strong>Social Chair</strong> can do everything on this page. Website admins always can.</li>
+    <li><strong>Hypophetes</strong> changes the Payments tab.</li>
+    <li><strong>Has paid social</strong> lets a member add guests, up to each event's limit. It's the same as on the Payments tab.</li></ul>
+  <div class="${WRAP}"><table class="${TABLE}"><thead><tr>${["Name", "Social position", "Has paid social"].map((h) => `<th class="${TH}">${h}</th>`).join("")}</tr></thead>
   <tbody>${state.setup.people.map((p) => {
     const fixed = p.role === "admin" || p.id === state.data.me;
     return `<tr><td class="${TD}"><p class="font-medium">${esc(p.name)}</p><p class="text-xs text-zinc-400">${esc(p.email)}</p></td>
-      <td class="${TD}">${fixed ? (p.role === "admin" ? "Website admin" : "Social Chair (you)") : `<select data-change="social-role" data-person="${p.id}" aria-label="Social access for ${esc(p.name)}" class="${INPUT}">${options(ROLES, p.social_role)}</select>`}</td>
-      <td class="${TD}">${fixed || ["social", "chair"].includes(p.social_role) ? "Always" : `<input type="checkbox" data-change="social-adder" data-person="${p.id}" aria-label="${esc(p.name)} can add guests" ${p.social_adder ? "checked" : ""} class="w-5 h-5 accent-red-600" />`}</td></tr>`;
+      <td class="${TD}">${fixed ? (p.role === "admin" ? "Website admin" : "Social Chair (you)") : `<select data-change="social-role" data-person="${p.id}" aria-label="Social position for ${esc(p.name)}" class="${INPUT}">${options(ROLES, p.social_role)}</select>`}</td>
+      <td class="${TD}">${peoplePaidBox(p)}</td></tr>`;
   }).join("")}</tbody></table></div>`;
 
 const historyHtml = () => `<ul class="${CARD} text-sm divide-y divide-zinc-800">${state.setup.log.map((l) => `<li class="py-2"><p class="wrap-anywhere">${esc(l.action)}</p>
@@ -268,8 +269,6 @@ export const setupActions = {
     && change(() => send("POST", "/roster/advance"), ({ removed }) => `Done. ${plural(removed, "senior")} removed.`),
   "new-shared": () => dialogForm("shared-group", "New group", groupFields()),
   "edit-shared": () => dialogForm("shared-group", "Edit group", groupFields(currentGroup()), { id: currentGroup().id, remove: "delete-group" }),
-  "clear-adders": () => confirm("Stop all regular members from adding guests? You can turn it back on for each person.")
-    && change(() => send("POST", "/clear-adders"), ({ count }) => `Turned off for ${plural(count, "person", "people")}.`),
 };
 
 export const setupChanges = {
@@ -287,8 +286,7 @@ export const setupChanges = {
   "add-sober": (el) => el.value && editShifts(() => { shifts.sober = [...new Set([...shifts.sober, Number(el.value)])]; }),
   "a-term": (el) => change(() => send("PUT", "/a-term", { on: el.checked }), "Saved."),
   "class-year": (el) => change(() => send("PUT", `/roster/${el.dataset.person}`, { class_year: Number(el.value) })),
-  "social-role": (el) => change(() => send("PUT", `/people/${el.dataset.person}`, { social_role: el.value }), "Access saved."),
-  "social-adder": (el) => change(() => send("PUT", `/people/${el.dataset.person}`, { social_adder: el.checked }), "Saved."),
+  "social-role": (el) => change(() => send("PUT", `/people/${el.dataset.person}`, { social_role: el.value }), "Position saved."),
 };
 
 export const setupForms = {

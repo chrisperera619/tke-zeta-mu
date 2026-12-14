@@ -124,6 +124,7 @@ const navLinks = [
           : `<p class="text-xs text-zinc-500">No pending requests.</p>`;
 
         const levels = [["member", "Member"], ["work_party", "Work Party only"], ["admin", "Admin"]];
+        const positions = [["", "No social position"], ["social", "Social"], ["hypophetes", "Hypophetes"], ["chair", "Social Chair"]];
         const approvedHtml = approved.map((u) => `
           <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 gap-2">
             <div class="min-w-0">
@@ -135,6 +136,10 @@ const navLinks = [
                 <select data-id="${u.id}" data-name="${esc(u.name)}" data-role="${esc(u.role)}" aria-label="Access for ${esc(u.name)}"
                   class="set-role scheme-dark mt-1.5 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs ${u.role === "member" ? "text-zinc-300" : "text-red-400"}">
                   ${levels.map(([key, label]) => `<option value="${key}" ${key === u.role ? "selected" : ""}>${label}</option>`).join("")}
+                </select>
+                <select data-id="${u.id}" data-name="${esc(u.name)}" data-role="${esc(u.social_role)}" aria-label="Social position for ${esc(u.name)}"
+                  class="set-position scheme-dark mt-1.5 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs ${u.social_role ? "text-red-400" : "text-zinc-300"}">
+                  ${positions.map(([key, label]) => `<option value="${key}" ${key === u.social_role ? "selected" : ""}>${label}</option>`).join("")}
                 </select>
               ` : ""}
             </div>
@@ -167,16 +172,22 @@ const navLinks = [
           });
         });
 
-        document.querySelectorAll(".set-role").forEach((select) => {
+        document.querySelectorAll(".set-role, .set-position").forEach((select) => {
           select.addEventListener("change", async () => {
             const { id, name, role } = select.dataset;
+            const isPosition = select.classList.contains("set-position");
             const errorEl = document.getElementById("approvals-error");
             errorEl.classList.add("hidden");
-            const effect = {
+            const effect = (isPosition ? {
+              "": `Remove ${name}'s social position?`,
+              social: `Give ${name} the Social position? They'll be able to add guests, approve the waitlist and see guest warnings.`,
+              hypophetes: `Make ${name} the Hypophetes? They'll be able to change social payments and risk managers.`,
+              chair: `Make ${name} a Social Chair? They'll be able to change everything on the Social page.`,
+            } : {
               admin: `Make ${name} an admin? They'll be able to change everything, including points and who has access.`,
               work_party: `Give ${name} access to Work Party only? They'll be able to change everything on the Work Party page and nothing else.`,
-              member: `Make ${name} a regular member? They won't be able to change anything.`,
-            }[select.value];
+              member: `Make ${name} a regular member? They'll lose admin and Work Party access.`,
+            })[select.value];
             if (!confirm(effect)) {
               select.value = role;
               return;
@@ -184,11 +195,11 @@ const navLinks = [
             select.disabled = true;
             let problem = "";
             try {
-              const res = await fetch(`${API}/api/admin/users/${id}/role`, {
+              const res = await fetch(`${API}${isPosition ? `/api/social/people/${id}` : `/api/admin/users/${id}/role`}`, {
                 method: "PUT",
                 credentials: "include",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ role: select.value }),
+                body: JSON.stringify(isPosition ? { social_role: select.value } : { role: select.value }),
               });
               if (!res.ok) problem = (await res.json().catch(() => ({}))).detail ?? "That didn't save. Try again.";
             } catch {

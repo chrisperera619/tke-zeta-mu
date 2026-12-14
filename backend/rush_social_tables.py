@@ -8,12 +8,27 @@ DEFAULT_QUESTIONS = [
 ]
 
 TABLES = """
-    -- Rush: '' (everyone), 'interviewer' or 'chair'. Social: '', 'front_door', 'social' or 'chair'.
-    -- Website admins count as a chair in both. social_adder = a regular member who can add guests.
+    -- Rush: '' (everyone), 'interviewer' or 'chair'. Social: '', 'social', 'hypophetes' or 'chair'.
+    -- Website admins count as a chair in both. Members can add party guests once they've paid social.
     ALTER TABLE users ADD COLUMN IF NOT EXISTS rush_role TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS can_vote BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS social_role TEXT NOT NULL DEFAULT '';
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS social_adder BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS risk_manager TEXT NOT NULL DEFAULT '';
+    -- "Has paid social" replaced "Can add guests" (social_adder), and keeps who was ticked.
+    DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = current_schema() AND table_name = 'users'
+                         AND column_name = 'paid_social') THEN
+            ALTER TABLE users ADD COLUMN paid_social BOOLEAN NOT NULL DEFAULT FALSE;
+            IF EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = current_schema() AND table_name = 'users'
+                         AND column_name = 'social_adder') THEN
+                UPDATE users SET paid_social = social_adder;
+            END IF;
+        END IF;
+    END $$;
+    -- The Front Door level is gone.
+    UPDATE users SET social_role = '' WHERE social_role = 'front_door';
 
     CREATE TABLE IF NOT EXISTS photos (
         id TEXT PRIMARY KEY,
@@ -171,6 +186,7 @@ TABLES = """
         id INTEGER PRIMARY KEY CHECK (id = 1),
         a_term BOOLEAN NOT NULL DEFAULT TRUE
     );
+    ALTER TABLE social_settings ADD COLUMN IF NOT EXISTS payment_cents INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE IF NOT EXISTS social_log (
         id SERIAL PRIMARY KEY,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

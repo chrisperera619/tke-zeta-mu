@@ -10,7 +10,7 @@ def get_current_user(session_token: str | None = Cookie(default=None)):
         user = conn.execute(
             """
             SELECT u.id, u.name, u.email, u.role, u.approved,
-                   u.rush_role, u.can_vote, u.social_role, u.social_adder
+                   u.rush_role, u.can_vote, u.social_role, u.paid_social, u.risk_manager
             FROM sessions s
             JOIN users u ON u.id = s.user_id
             WHERE s.token = %s
@@ -65,20 +65,17 @@ def is_social_chair(user):
 
 
 def is_social_staff(user):
-    """People who see blacklist, duplicate and freshman warnings on guest lists."""
-    return is_social_chair(user) or user["social_role"] in ("social", "front_door")
-
-
-def can_approve_guests(user):
+    """People who approve the waitlist and see the warnings on guest lists."""
     return is_social_chair(user) or user["social_role"] == "social"
 
 
 def can_add_guests(user):
-    return can_approve_guests(user) or user["social_adder"]
+    """Members have to pay social first. Current risk managers don't pay."""
+    return is_social_staff(user) or user["paid_social"] or user["risk_manager"] == "current"
 
 
-def can_work_door(user):
-    return is_social_chair(user) or user["social_role"] == "front_door"
+def can_edit_payments(user):
+    return is_social_chair(user) or user["social_role"] == "hypophetes"
 
 
 def requires(check, message):
@@ -92,4 +89,6 @@ def requires(check, message):
 require_rush_chair = requires(is_rush_chair, "Only rush chairs can do that.")
 require_interviewer = requires(is_interviewer, "Only interviewers and rush chairs can do that.")
 require_social_chair = requires(is_social_chair, "Only social chairs can do that.")
+require_payment_editor = requires(
+    can_edit_payments, "Only admins, social chairs and the Hypophetes can change social payments.")
 require_social_staff = requires(is_social_staff, "You don't have access to that.")
