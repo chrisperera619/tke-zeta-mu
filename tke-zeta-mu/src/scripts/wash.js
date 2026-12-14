@@ -6,6 +6,7 @@ import {
   refresh, send, setDraw, setMonth, setWeek, shortDay, spotById, spotLabel, spotsText, state, stillNeed, toApprove, weekday,
 } from "./wash-data.js";
 import { EVENT, EVENT_LABEL, termCalendar, weekBar } from "./month.js";
+import { requests, switching } from "./switches.js";
 import { pointsHtml, setupActions, setupChanges, setupForms, setupHtml } from "./wash-setup.js";
 
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
@@ -13,6 +14,10 @@ const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
 const NAME = "block w-full rounded px-1 py-0.5 text-left";
 const MEAL_COLORS = { lunch: "border-blue-500/50 bg-blue-950/40", dinner: "border-red-500/60 bg-red-950/50" };
 const WEEK_BAR = () => `<div class="mb-3 hidden md:block">${weekBar()}</div>`;
+
+const switches = switching({ send, change, label: spotLabel,
+  // Nobody can be on the same job twice.
+  allowed: (s, me) => !state.data.spots.some((x) => x.day === s.day && x.meal === s.meal && x.job === s.job && x.brother_id === me) });
 
 /* ---------- The top of the calendar: what this person has to do ---------- */
 
@@ -82,11 +87,11 @@ function seatHtml(day, meal, job, seat, first) {
     const pair = others.map((p) => nameOf(p.brother_id)).join(", ");
     // Once a new member is marked, their name gets its own color, in case it isn't the same as their big's.
     const colored = others.map((p) => (p.status === "planned" ? nameOf(p.brother_id) : `<span class="rounded border px-1 ${look(p)[1]}">${nameOf(p.brother_id)}</span>`)).join(", ");
-    const text = `${nameOf(s.brother_id)}${s.autofilled && s.status !== "planned" ? ' <span class="text-orange-300" aria-hidden="true">●</span>' : ""}${pair ? `<span class="block truncate font-normal">with ${colored}</span>` : ""}`;
+    const text = `${nameOf(s.brother_id)}${s.autofilled && s.status !== "planned" ? ' <span class="text-orange-300" aria-hidden="true">●</span>' : ""}${pair ? `<span class="block truncate font-normal">with ${colored}</span>` : ""}${switches.noteHtml(s)}`;
     const title = `title="${nameOf(s.brother_id)}: ${label}${s.autofilled ? ", autofilled" : ""}${others.map((p) => `. With ${nameOf(p.brother_id)}: ${look(p)[0]}`).join("")}"`;
     const plain = s.status === "planned" && !s.autofilled && !isOff(day);
     const style = `${NAME} ${plain ? (can_edit ? "hover:bg-zinc-700" : "") : `border font-semibold ${color}`}${s.brother_id === me ? " font-bold text-white underline" : ""}`;
-    return can_edit ? button(text, "edit-seat", style, `${at} ${title}`) : `<span class="${style}" ${title}>${text}</span>`;
+    return can_edit ? button(text, "edit-seat", style, `${at} ${title}`) : switches.askButton(s, text, style, title) || `<span class="${style}" ${title}>${text}</span>`;
   }
   if (calendar.closed || isOff(day)) return `<span class="${NAME} text-zinc-500">Empty</span>`;
   const label = `aria-label="${can_edit ? "Put someone on" : "Sign up for"} ${WEEKDAYS[weekday(day)]} ${jobLabel({ meal, job })}"`;
@@ -138,7 +143,7 @@ function calendarHtml() {
   const { calendar } = state.data;
   const days = [0, 1, 2, 3, 4, 5, 6].filter((d) => calendar.lunch_days.includes(d) || calendar.dinner_days.includes(d));
   return `${calendar.closed ? `<p class="${CARD} mb-6 text-sm">This term is closed, so nothing can be changed.</p>` : ""}
-    ${mineHtml()}
+    ${mineHtml()}${switches.waitingHtml()}
     ${termCalendar({ corner: dayOffHtml, narrow: [0, 1, 2, 3, 4, 5, 6].filter((d) => !days.includes(d)), empty: "No meals this week.",
       phoneDays: days.map((d) => addDays(state.week, d)).filter(hasAny),
       body: (day) => MEALS.filter(([meal]) => hasMeal(day, meal)).map(([meal, label]) => mealHtml(day, meal, label)).join("") })}
@@ -171,7 +176,7 @@ function peopleHtml(s, marks, always = false) {
 function approveHtml() {
   const waiting = toApprove(), late = notMarked();
   const card = (s) => `<li class="${CARD} text-sm"><div class="mb-2 flex flex-wrap items-center gap-3"><p class="grow text-zinc-300">${spotLabel(s)}${s.autofilled ? " (autofilled)" : ""}</p>${bothButton(s)}</div>${peopleHtml(s, MARKS)}</li>`;
-  return `<div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">Needs approval (${waiting.length})</h2>
+  return `${switches.approveHtml()}<div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">Needs approval (${waiting.length})</h2>
       ${waiting.length > 1 ? button("Approve everyone who said they did it", "approve-all", PRIMARY) : ""}</div>
     ${waiting.length ? `<ul class="mb-8 space-y-3">${waiting.map(card).join("")}</ul>` : `<p class="${CARD} mb-8 text-zinc-400">Nothing to approve.</p>`}
     <h2 class="mb-3 text-lg font-bold">Past jobs that aren't marked (${late.length})</h2>
@@ -214,7 +219,7 @@ async function planAutofill() {
 function render() {
   const { data } = state;
   const { calendar, calendars, can_edit } = data;
-  const count = calendar && can_edit ? toApprove().length : 0;
+  const count = calendar && can_edit ? toApprove().length + requests().length : 0;
   const tabs = [["calendar", "Calendar"], ...(can_edit ? [["approve", `Approve${count ? ` (${count})` : ""}`]] : []), ["points", "Points"], ...(can_edit ? [["setup", "Setup"]] : [])];
   if (!tabs.some(([key]) => key === state.tab)) state.tab = "calendar";
   if (!calendar && can_edit) state.tab = "setup";
@@ -245,6 +250,7 @@ runPage({
   },
   actions: {
     ...setupActions,
+    ...switches.actions,
     week: (_, el) => showWeek(el.dataset.week),
     month(_, el) { setMonth(el.dataset.month); render(); },
     "edit-seat": (_, el) => seatDialog(el.dataset),

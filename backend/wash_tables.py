@@ -51,6 +51,13 @@ TABLES = """
         PRIMARY KEY (spot_id, brother_id)
     );
 
+    -- Members who asked to take this spot from whoever has it. An admin has to approve it.
+    CREATE TABLE IF NOT EXISTS wash_requests (
+        spot_id INTEGER NOT NULL REFERENCES wash_spots(id) ON DELETE CASCADE,
+        brother_id INTEGER NOT NULL REFERENCES brothers(id) ON DELETE CASCADE,
+        asked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (spot_id, brother_id)
+    );
     CREATE TABLE IF NOT EXISTS wash_meal_plan (
         calendar_id INTEGER NOT NULL REFERENCES wash_calendars(id) ON DELETE CASCADE,
         brother_id INTEGER NOT NULL REFERENCES brothers(id) ON DELETE CASCADE,

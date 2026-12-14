@@ -19,6 +19,7 @@ from sober import router as sober_router
 from social import router as social_router
 from social_payments import router as social_payments_router
 from social_setup import router as social_setup_router
+from switches import router as switches_router
 from wash import router as wash_router
 from wash_setup import router as wash_setup_router
 from pathlib import Path
@@ -171,6 +172,7 @@ app.include_router(social_payments_router)
 app.include_router(social_setup_router)
 app.include_router(social_router)
 app.include_router(sober_router)
+app.include_router(switches_router)
 app.include_router(wash_router)
 app.include_router(wash_setup_router)
 app.include_router(house_router)

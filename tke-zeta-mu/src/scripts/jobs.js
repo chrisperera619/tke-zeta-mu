@@ -7,14 +7,17 @@ import {
 } from "./wash-data.js";
 import { EVENT, addMonths, termCalendar, weekBar } from "./month.js";
 import { change, here, houseLabel, jobById, refresh, send, setDraw, spotAt, spotName } from "./jobs-data.js";
+import { requests, switching } from "./switches.js";
 import { pointsHtml, setupActions, setupChanges, setupForms, setupHtml } from "./jobs-setup.js";
 
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
-const NAME = "rounded px-1 py-0.5 text-left";
+const NAME = "align-top rounded px-1 py-0.5 text-left";
 const HOUSE_COLORS = { big_house: "border-red-500/60 bg-red-950/50", small_house: "border-blue-500/50 bg-blue-950/40", out_of_house: "border-emerald-500/50 bg-emerald-950/40" };
 // Most jobs are handed out, so "Signed up" would be wrong here.
 const label = (s) => (s.status === "planned" && !isOff(s.day) ? "Not marked" : look(s)[0]);
 const badge = (s) => `<span class="rounded border px-2 py-0.5 text-xs font-semibold ${look(s)[1]}">${label(s)}</span>`;
+
+const switches = switching({ send, change, label: spotName, allowed: (_, me) => state.data.roster.includes(me) });
 
 /* ---------- The top: what this person has to do ---------- */
 
@@ -70,12 +73,12 @@ function nameHtml(job, day) {
     const [, ...others] = onSpot(s);
     // Once a new member is marked, their name gets its own color, in case it isn't the same as their big's.
     const pair = others.map((p) => (p.status === "planned" ? nameOf(p.brother_id) : `<span class="rounded border px-1 ${look(p)[1]}">${nameOf(p.brother_id)}</span>`)).join(", ");
-    const text = `${nameOf(s.brother_id)}${pair ? ` <span class="font-normal">with ${pair}</span>` : ""}`;
+    const text = `${nameOf(s.brother_id)}${pair ? ` <span class="font-normal">with ${pair}</span>` : ""}${switches.noteHtml(s)}`;
     // Names that haven't been marked are plain, like on Sober Duty. Marked ones get their status color.
     const plain = s.status === "planned" && !isOff(day);
     const style = `${NAME} font-semibold ${plain ? `text-white ${can_edit ? "hover:bg-zinc-700" : ""}` : `border ${look(s)[1]}`}${s.brother_id === me ? " font-bold underline" : ""}`;
     const title = `title="${where}. ${[s, ...others].map((p) => `${nameOf(p.brother_id)}: ${label(p)}`).join(". ")}"`;
-    return can_edit ? button(text, "edit-spot", style, `${at} ${title}`) : `<span class="${style}" ${title}>${text}</span>`;
+    return can_edit ? button(text, "edit-spot", style, `${at} ${title}`) : switches.askButton(s, text, style, title) || `<span class="${style}" ${title}>${text}</span>`;
   }
   if (calendar.closed || isOff(day)) return `<span class="${NAME} text-zinc-500">Empty</span>`;
   const open = `${NAME} font-semibold ${day < today ? "text-zinc-400" : "text-amber-300"} hover:bg-zinc-700 hover:text-white`;
@@ -111,7 +114,7 @@ function calendarHtml() {
   const { calendar, can_edit, jobs, spots } = state.data;
   const used = new Set([...jobs.flatMap((j) => j.days), ...spots.map((s) => weekday(s.day))]);
   return `${calendar.closed ? `<p class="${CARD} mb-6 text-sm">This term is closed, so nothing can be changed.</p>` : ""}
-    ${mineHtml()}
+    ${mineHtml()}${switches.waitingHtml()}
     ${jobs.length ? termCalendar({ corner: dayOffHtml, body: dayHtml, narrow: [0, 1, 2, 3, 4, 5, 6].filter((d) => !used.has(d)), empty: "No jobs this week.",
       phoneDays: [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(state.week, n)).filter((day) => jobsOn(day).length),
       extra: can_edit && !calendar.closed ? button("Fill open jobs", "fill", PRIMARY) : "" })
@@ -146,7 +149,7 @@ function peopleHtml(s, always = false) {
 function approveHtml() {
   const waiting = toApprove(), late = notMarked();
   const card = (s) => `<li class="${CARD} text-sm"><div class="mb-2 flex flex-wrap items-center gap-3"><p class="grow text-zinc-300">${esc(spotName(s))}</p>${bothButton(s)}</div>${peopleHtml(s)}</li>`;
-  return `<div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">Needs approval (${waiting.length})</h2>
+  return `${switches.approveHtml()}<div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">Needs approval (${waiting.length})</h2>
       ${waiting.length > 1 ? button("Approve everyone who said they did it", "approve-all", PRIMARY) : ""}</div>
     ${waiting.length ? `<ul class="mb-8 space-y-3">${waiting.map(card).join("")}</ul>` : `<p class="${CARD} mb-8 text-zinc-400">Nothing to approve.</p>`}
     <div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">Past jobs that aren't marked (${late.length})</h2>
@@ -192,7 +195,7 @@ function render() {
   const { calendar, calendars, can_edit, houses, house, waiting } = data;
   document.getElementById("app-banner").innerHTML = `<div role="group" aria-label="House" class="grid max-w-xl grid-cols-3 rounded-xl border border-zinc-700 bg-zinc-900 p-1">${houses.map((h) =>
     button(`${h.label}${waiting?.[h.key] ? ` (${waiting[h.key]})` : ""}`, "house", `rounded-lg px-2 py-2 text-sm font-semibold ${h.key === house ? "bg-zinc-100 text-zinc-950" : "text-zinc-300 hover:text-white"}`, `data-house="${h.key}" aria-pressed="${h.key === house}"`)).join("")}</div>`;
-  const count = calendar && can_edit ? toApprove().length : 0;
+  const count = calendar && can_edit ? toApprove().length + requests().length : 0;
   const tabs = [["calendar", "Calendar"], ...(can_edit ? [["approve", `Approve${count ? ` (${count})` : ""}`]] : []), ["points", "Points"], ...(can_edit ? [["setup", "Setup"]] : [])];
   const tab = calendar || !can_edit ? state.tab : "setup";
   tabsEl.innerHTML = calendar ? tabs.map(([key, label]) => tabButton(key, label, key === tab)).join("") : "";
@@ -221,6 +224,7 @@ runPage({
   },
   actions: {
     ...setupActions,
+    ...switches.actions,
     async house(_, el) {
       await refresh(el.dataset.house);
       showMessage("");

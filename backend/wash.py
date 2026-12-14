@@ -15,7 +15,7 @@ from auth import get_current_user, require_admin
 from database import get_db
 from points import GONE, TERM_LABELS, brother_names, insert, log
 from points_import import normalize
-from wash_points import CATEGORY, JOIN, LITTLE_JOIN, LITTLE_POINTS, POINTS
+from wash_points import CATEGORY, JOIN, LITTLE_JOIN, LITTLE_POINTS, POINTS, switch_requests
 
 router = APIRouter(prefix="/api/wash")
 
@@ -270,7 +270,7 @@ def get_wash(calendar: int | None = None, user=Depends(get_current_user)):
             return conn.execute(query, (shown["id"],)).fetchall()
 
         result.update(
-            calendar=shown,
+            calendar=shown, requests=switch_requests(conn, "wash", shown["id"], me, is_admin),
             spots=rows(f"""SELECT w.id, w.day, w.meal, w.job, w.seat, w.brother_id, w.status, w.claimed_solo,
                            w.autofilled, w.self_signed, {POINTS} AS points
                            FROM {JOIN} WHERE w.calendar_id = %s ORDER BY w.day, w.meal DESC, w.job, w.seat"""),

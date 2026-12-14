@@ -16,6 +16,7 @@ from database import get_db
 from house_points import JOIN, LITTLE_JOIN, LITTLE_POINTS, POINTS
 from points import GONE, TERM_LABELS, brother_names, insert, log
 from wash import bad, check_brothers, find_brother, my_brother, short, today
+from wash_points import switch_requests
 
 router = APIRouter(prefix="/api/jobs")
 
@@ -158,7 +159,8 @@ def get_jobs(house: House | None = None, calendar: int | None = None, user=Depen
                 f"""
                 SELECT w.calendar_id, count(*) AS n FROM {JOIN}
                 WHERE f.day IS NULL AND NOT c.closed AND (w.status = 'claimed' OR EXISTS (
-                    SELECT 1 FROM house_little_marks l WHERE l.spot_id = w.id AND l.status = 'claimed'))
+                    SELECT 1 FROM house_little_marks l WHERE l.spot_id = w.id AND l.status = 'claimed')
+                    OR w.status = 'planned' AND EXISTS (SELECT 1 FROM house_requests r WHERE r.spot_id = w.id))
                 GROUP BY w.calendar_id
                 """).fetchall()}
             result["waiting"] = {h: waiting.get(c["id"], 0) if (c := current(h)) else 0 for h in HOUSES}
@@ -172,6 +174,7 @@ def get_jobs(house: House | None = None, calendar: int | None = None, user=Depen
             return conn.execute(query, (shown["id"],)).fetchall()
 
         result.update(
+            requests=switch_requests(conn, "house", shown["id"], me, is_admin),
             jobs=rows("SELECT id, name, description, days FROM house_jobs WHERE calendar_id = %s ORDER BY id"),
             spots=rows(f"""SELECT w.id, w.job_id, w.day, w.brother_id, w.status, w.self_signed, {POINTS} AS points
                            FROM {JOIN} WHERE w.calendar_id = %s ORDER BY w.day, w.job_id"""),

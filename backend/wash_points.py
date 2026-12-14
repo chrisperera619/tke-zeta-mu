@@ -18,7 +18,7 @@ LITTLE_POINTS = """CASE WHEN f.day IS NOT NULL THEN 0 WHEN l.status = 'done' THE
 # Everything on the Wash/Wait On, Jobs and Sober Duty tabs that belongs to a brother.
 OWNED = ("wash_spots", "wash_little_marks", "wash_meal_plan", "wash_week_excusals", "wash_adjustments",
          "house_spots", "house_little_marks", "house_roster", "house_adjustments",
-         "sober_spots", "sober_roles")
+         "wash_requests", "house_requests", "sober_spots", "sober_roles")
 
 
 def wash_points(conn):
@@ -53,6 +53,19 @@ def clear_away_spots(conn):
         """).fetchall()) for tab in ("wash", "house"))
 
 
+def switch_requests(conn, tab, calendar_id, me=None, everyone=False):
+    """Requests that can still be answered. Members see their own, and ones for jobs they have."""
+    return conn.execute(
+        f"""
+        SELECT r.spot_id, r.brother_id FROM {tab}_requests r JOIN {tab}_spots w ON w.id = r.spot_id
+        JOIN {tab}_calendars c ON c.id = w.calendar_id
+        LEFT JOIN {tab}_days_off f ON f.calendar_id = w.calendar_id AND f.day = w.day
+        WHERE w.calendar_id = %s AND NOT c.closed AND w.status = 'planned' AND f.day IS NULL
+            AND (%s OR r.brother_id = %s OR w.brother_id = %s)
+        ORDER BY w.day, r.asked_at
+        """, (calendar_id, everyone, me, me)).fetchall()
+
+
 def read_wash(conn):
     """Everything tied to a brother, so importing the master sheet again doesn't lose it."""
     saved = {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in OWNED}
@@ -64,10 +77,11 @@ def read_wash(conn):
 def restore_wash(conn, before, moved):
     """Put it back under the new ids. moved maps each brother's old id to their new one."""
     saved, accounts, bigs = before
-    # A new member's mark goes with their big's spot, so it needs both of them.
+    # A new member's mark, or a request to switch, goes with someone else's spot, so it needs both of them.
     for tab in ("wash", "house"):
         kept = {s["id"] for s in saved[f"{tab}_spots"] if s["brother_id"] in moved}
-        saved[f"{tab}_little_marks"] = [m for m in saved[f"{tab}_little_marks"] if m["spot_id"] in kept]
+        for table in (f"{tab}_little_marks", f"{tab}_requests"):
+            saved[table] = [row for row in saved[table] if row["spot_id"] in kept]
     with conn.cursor() as cur:
         for table, rows in saved.items():
             rows = [{**r, "brother_id": moved[r["brother_id"]]} for r in rows if r["brother_id"] in moved]
