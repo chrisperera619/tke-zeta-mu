@@ -4,11 +4,12 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from attendance_points import all_points, attendance_points, linked_columns, typed_points
+from attendance_points import all_points, earned_points, linked_columns, typed_points
 from auth import get_current_user, require_admin
 from database import get_db
 from points_calc import CATEGORIES, TERMS, compute
 from points_import import ImportProblem, normalize, parse_housing, parse_inputs
+from wash_points import read_wash, restore_wash
 
 # Any logged-in member can read. Every route that changes something uses require_admin.
 router = APIRouter(prefix="/api/points")
@@ -215,10 +216,10 @@ def remove_brother(ident: int, user=Depends(require_admin)):
 
 @router.put("/entries")
 def set_entries(data: EntriesIn, user=Depends(require_admin)):
-    """Set term totals. Attendance points stay separate, so only the difference is stored."""
+    """Set term totals. Points the website works out stay separate, so only the difference is stored."""
     with get_db() as conn:
         names = brother_names(conn, {e.brother_id for e in data.entries})
-        existing, attended = all_points(conn), attendance_points(conn)
+        existing, earned = all_points(conn), earned_points(conn)
         with conn.cursor() as cur:
             cur.executemany(
                 """
@@ -227,7 +228,7 @@ def set_entries(data: EntriesIn, user=Depends(require_admin)):
                 ON CONFLICT (brother_id, term, category) DO UPDATE SET points = EXCLUDED.points
                 """,
                 [(e.brother_id, e.term, e.category,
-                  e.points - attended.get((e.brother_id, e.term, e.category), 0))
+                  e.points - earned.get((e.brother_id, e.term, e.category), 0))
                  for e in data.entries])
         log(conn, user, *[
             f"{names[e.brother_id]}: {TERM_LABELS[e.term]} {CATEGORY_LABELS[e.category]} "
@@ -372,7 +373,7 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
         for key in ("iqp_rate", "class_factor", "max_capacity"):
             settings[key] = current[key]
 
-        # Where attendance is taken on the website, it stays in charge of those points.
+        # Where the website works out the points itself, it stays in charge of them.
         old_ids = {normalize(b["last_name"]): b["id"]
                    for b in conn.execute("SELECT id, last_name FROM brothers").fetchall()}
         new_members = {r["id"] for r in conn.execute(
@@ -387,8 +388,8 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
                 to_store[(b["id"], term, category)] = typed_now.get((old, term, category), 0)
         if linked:
             warnings.append(
-                "Meetings, ritual and work party points come from attendance on the website, so the "
-                "sheet's numbers for those were skipped in the terms that have attendance.")
+                "Attendance and wash/wait on points come from the website, so the sheet's numbers for "
+                "those were skipped in the terms the website has them for.")
 
         mismatches = [
             {"name": b["last_name"], "sheet": sheet_totals[b["id"]], "site": b["total"]}
@@ -398,6 +399,7 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
         if data.replace:
             marks = conn.execute("SELECT * FROM attendance_marks").fetchall()
             excusals = conn.execute("SELECT * FROM excusals ORDER BY id").fetchall()
+            wash = read_wash(conn)
             conn.execute("DELETE FROM positions")
             conn.execute("DELETE FROM brothers")
             new_ids = {
@@ -420,6 +422,7 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
             for e in excusals:
                 if e["brother_id"] in moved:
                     insert(conn, "excusals", {**e, "brother_id": moved[e["brother_id"]]})
+            restore_wash(conn, wash, moved)
             for p in positions:
                 insert(conn, "positions", {
                     **p,

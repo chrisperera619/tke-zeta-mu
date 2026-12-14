@@ -368,7 +368,7 @@ function renderEnter() {
         <button class="${PRIMARY}">Add points</button>
       </form></details>
     <p class="text-sm text-zinc-400 mb-3">Each box is the total for the term. You can paste a whole column copied from a spreadsheet: click the first box and press Ctrl+V. People are in the same order as the imported sheet, with anyone added later at the end, so check the names line up before saving.</p>
-    ${linked.length ? `<p class="text-sm text-zinc-400 mb-3"><b class="text-zinc-100">${linked.join(", ")}</b> fill in from attendance this term. If you change one of those boxes, the difference is kept as a correction and later events still add to it.</p>` : ""}
+    ${linked.length ? `<p class="text-sm text-zinc-400 mb-3"><b class="text-zinc-100">${linked.join(", ")}</b> fill in by themselves this term, from attendance and the Wash/Wait On page. If you change one of those boxes, the difference is kept as a correction and later events still add to it.</p>` : ""}
     <div class="${WRAP} max-h-[70vh] overflow-y-auto"><table class="${TABLE}">
       <thead class="sticky top-0 z-20"><tr><th class="${TH} sticky left-0">Brother</th>${data.categories.map((c) => `<th class="${TH}">${c.label}</th>`).join("")}</tr></thead>
       <tbody>${people.map((b) => `<tr><td class="${TD} sticky left-0 bg-zinc-950 font-medium">${esc(b.last_name)}</td>

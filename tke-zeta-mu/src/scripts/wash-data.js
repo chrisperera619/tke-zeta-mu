@@ -1,0 +1,92 @@
+// What the parts of the Wash/Wait On page share: its data, dates, names and colors.
+import { dialog, plural } from "./page.js";
+import { esc, request, showMessage } from "./ui.js";
+
+export const state = { data: null, tab: "calendar", week: null };
+
+export const MEALS = [["lunch", "Lunch"], ["dinner", "Dinner"]];
+export const JOBS = [["waiton", "Wait On"], ["wash", "Wash"]];
+export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+// Same colors as the old spreadsheet, plus yellow for jobs that need approval.
+export const STATUS = {
+  planned: ["Signed up", "bg-zinc-800 border-zinc-600 text-zinc-100"],
+  autofilled: ["Autofilled", "bg-orange-500 border-orange-400 text-black"],
+  claimed: ["Needs approval", "bg-yellow-300 border-yellow-200 text-black"],
+  done: ["Done", "bg-green-700 border-green-500 text-white"],
+  solo: ["Solo", "bg-blue-700 border-blue-500 text-white"],
+  missed: ["Missed", "bg-red-700 border-red-500 text-white"],
+  excused: ["Excused", "bg-purple-700 border-purple-500 text-white"],
+};
+
+/* ---------- Dates, kept as "2026-12-14" text ---------- */
+
+const toDate = (text) => new Date(`${text}T00:00:00Z`);
+export const addDays = (text, n) => new Date(toDate(text).getTime() + n * 86400000).toISOString().slice(0, 10);
+export const weekday = (text) => toDate(text).getUTCDay();
+export const sunday = (text) => addDays(text, -weekday(text));
+export const shortDay = (text) => `${Number(text.slice(5, 7))}/${Number(text.slice(8))}`;
+
+export function weeks() {
+  const { starts_on, ends_on } = state.data.calendar;
+  const list = [];
+  for (let week = sunday(starts_on); week <= ends_on; week = addDays(week, 7)) list.push(week);
+  return list;
+}
+
+/* ---------- People and spots ---------- */
+
+export const person = (id) => state.data.brothers.find((b) => b.id === id);
+export const nameOf = (id) => esc(person(id)?.last_name ?? "Someone");
+export const spotById = (id) => state.data.spots.find((s) => s.id === id);
+export const isOff = (day) => state.data.days_off.includes(day);
+export const inWeek = (s, week) => s.day >= week && s.day <= addDays(week, 6);
+export const jobLabel = (s) => `${MEALS.find(([k]) => k === s.meal)[1]} ${JOBS.find(([k]) => k === s.job)[1]}`;
+export const spotLabel = (s) => `${WEEKDAYS[weekday(s.day)]} ${shortDay(s.day)}, ${jobLabel(s)}`;
+
+/** What to show for a spot. Autofilled people stay orange until they've been marked. */
+export const look = (s) => STATUS[isOff(s.day) ? "excused" : s.status === "planned" && s.autofilled ? "autofilled" : s.status];
+
+export const toApprove = () => state.data.spots.filter((s) => s.status === "claimed" && !isOff(s.day));
+export const notMarked = () => state.data.spots.filter((s) => s.status === "planned" && s.day < state.data.today && !isOff(s.day));
+
+export const people = (list) => [...list].sort((a, b) => a.last_name.localeCompare(b.last_name))
+  .map((b) => ({ key: b.id, label: esc(b.first_name ? `${b.last_name}, ${b.first_name}` : b.last_name) }));
+
+/** People on the meal plan who still need to sign up that week. */
+export function stillNeed(week) {
+  const { calendar, meal_plan, week_excusals, spots } = state.data;
+  return meal_plan.filter((id) => !week_excusals.some((e) => e.week === week && e.brother_id === id)
+    && spots.filter((s) => s.brother_id === id && inWeek(s, week)).length < calendar.per_week)
+    .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+}
+
+/* ---------- Talking to the server ---------- */
+
+export const send = (method, path, body) => request(method, `/api/wash${path}`, body);
+export const here = (path = "") => `/calendars/${state.data.calendar.id}${path}`;
+
+export async function refresh(id = state.data?.calendar?.id) {
+  state.data = await send("GET", id ? `?calendar=${id}` : "");
+  const { calendar, today } = state.data;
+  if (!calendar) return;
+  const list = weeks();
+  if (!list.includes(state.week)) {
+    state.week = list.includes(sunday(today)) ? sunday(today) : today < list[0] ? list[0] : list.at(-1);
+  }
+}
+
+let draw;
+export const setDraw = (fn) => { draw = fn; };
+
+/** Save something, then show the page as it is now. */
+export async function change(task, message = "Saved.", id) {
+  const result = await task();
+  await refresh(id ?? undefined);
+  dialog.close();
+  draw();
+  showMessage(typeof message === "function" ? message(result) : message);
+  return result;
+}
+
+export const spotsText = (n) => plural(n, "spot");

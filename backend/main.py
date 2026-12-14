@@ -16,6 +16,8 @@ from rush_live import router as rush_live_router
 from social import router as social_router
 from social_payments import router as social_payments_router
 from social_setup import router as social_setup_router
+from wash import router as wash_router
+from wash_setup import router as wash_setup_router
 from pathlib import Path
 from typing import Literal
 from fastapi.staticfiles import StaticFiles
@@ -165,6 +167,8 @@ app.include_router(rush_router)
 app.include_router(social_payments_router)
 app.include_router(social_setup_router)
 app.include_router(social_router)
+app.include_router(wash_router)
+app.include_router(wash_setup_router)
 
 # The Astro site lives in ../tke-zeta-mu and builds to ../tke-zeta-mu/dist.
 # Override with FRONTEND_DIST if the build output is placed elsewhere.

@@ -1,5 +1,6 @@
 """Turns attendance into points, using the same rules as the chapter's attendance sheets."""
 from points_calc import CATEGORY_KEYS, TERMS
+from wash_points import wash_points, wash_terms
 
 TODAY = "(now() AT TIME ZONE 'America/New_York')::date"
 
@@ -25,14 +26,19 @@ def attendance_points(conn):
     return {(r["brother_id"], r["term"], r["category"]): r["points"] for r in rows}
 
 
+def earned_points(conn):
+    """Points the website works out itself, from attendance and the Wash/Wait On calendars."""
+    return {**attendance_points(conn), **wash_points(conn)}  # They never share a category.
+
+
 def linked_columns(conn):
-    """The (term, category) pairs that have at least one event on the website."""
+    """The (term, category) pairs the website works out, from an event or a Wash/Wait On calendar."""
     rows = conn.execute(
         """
         SELECT DISTINCT s.term, r.category
         FROM attendance_sessions s JOIN attendance_rules r ON r.type = s.type
         """).fetchall()
-    found = {(r["term"], r["category"]) for r in rows}
+    found = {(r["term"], r["category"]) for r in rows} | wash_terms(conn)
     return [(term, key) for term, _ in TERMS for key in CATEGORY_KEYS if (term, key) in found]
 
 
@@ -43,8 +49,8 @@ def typed_points(conn):
 
 
 def all_points(conn):
-    """Typed points plus attendance points: what each person's totals are built from."""
+    """Typed points plus earned points: what each person's totals are built from."""
     entries = typed_points(conn)
-    for key, points in attendance_points(conn).items():
+    for key, points in earned_points(conn).items():
         entries[key] = entries.get(key, 0) + points
     return entries

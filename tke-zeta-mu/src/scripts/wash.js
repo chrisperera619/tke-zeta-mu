@@ -1,0 +1,276 @@
+// The Wash/Wait On page: the weekly calendar, signing up, approving and autofill.
+import { LINK, SMALL, dialog, dialogForm, openDialog, plural, runPage, tabsEl, values, view } from "./page.js";
+import { CARD, INPUT, PLAIN, PRIMARY, button, choice, esc, options, showMessage, tabButton } from "./ui.js";
+import {
+  JOBS, MEALS, STATUS, WEEKDAYS, addDays, change, here, isOff, jobLabel, look, nameOf, notMarked, people, person,
+  refresh, send, setDraw, shortDay, spotById, spotLabel, spotsText, state, stillNeed, toApprove, weekday, weeks,
+} from "./wash-data.js";
+import { pointsHtml, setupActions, setupChanges, setupForms, setupHtml } from "./wash-setup.js";
+
+const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
+const CHIP = "block w-full truncate rounded border px-1.5 py-1 text-left text-xs font-semibold";
+
+/* ---------- The top of the calendar: what this person has to do ---------- */
+
+function pickNameHtml() {
+  const { brothers, claimed } = state.data;
+  return `<form data-form="me" class="${CARD} mb-6 flex flex-wrap items-end gap-3">
+    <label class="text-sm text-zinc-400 grow">To sign up, pick your name first. You only do this once.
+      <select name="brother_id" required class="${INPUT} block mt-1 w-full"><option value="">Choose your name...</option>${options(people(brothers.filter((b) => !claimed.includes(b.id))))}</select></label>
+    <button class="${PRIMARY}">That's me</button></form>`;
+}
+
+function mySpotHtml(s) {
+  const { today, can_edit, calendar } = state.data;
+  const [label, color] = look(s);
+  let buttons = "";
+  if (!calendar.closed && !isOff(s.day)) {
+    if (s.status === "claimed") buttons = button("Undo", "undo-claim", SMALL, `data-id="${s.id}"`);
+    else if (s.status === "planned" && s.day <= today) {
+      buttons = button("I did it", "claim", SMALL, `data-id="${s.id}"`) + button("I did it alone", "claim-solo", SMALL, `data-id="${s.id}"`);
+    } else if (s.status === "planned" && (s.self_signed || can_edit)) buttons = button("Take me off", "leave", LINK, `data-id="${s.id}"`);
+  }
+  return `<li class="flex flex-wrap items-center gap-2 py-2 border-t border-zinc-800"><span class="grow">${spotLabel(s)}</span>
+    <span class="rounded border px-2 py-0.5 text-xs font-semibold ${color}">${label}</span>${buttons}</li>`;
+}
+
+function mineHtml() {
+  const { me, calendar, spots, meal_plan, week_excusals, today } = state.data;
+  if (!me) return pickNameHtml();
+  const { week } = state;
+  // This week's, plus any older ones that still need marking.
+  const mine = spots.filter((s) => s.brother_id === me
+    && ((s.day >= week && s.day <= addDays(week, 6)) || (s.day < today && ["planned", "claimed"].includes(s.status) && !isOff(s.day))));
+  const done = spots.filter((s) => s.brother_id === me && s.day >= week && s.day <= addDays(week, 6)).length;
+  const short = calendar.per_week - done;
+  const status = !meal_plan.includes(me) ? "You're not on the meal plan, so you don't have to sign up. You still can."
+    : week_excusals.some((e) => e.week === week && e.brother_id === me) ? "You're excused this week."
+      : short <= 0 ? "You're all set this week."
+        : `<b class="text-red-400">You still need to sign up for ${short} this week.</b>${addDays(week, 6) >= today ? " If you don't, you may be put in an open spot." : ""}`;
+  return `<section class="${CARD} mb-6 text-sm"><p>${status}</p>
+    ${mine.length ? `<ul class="mt-3">${mine.map(mySpotHtml).join("")}</ul>
+      <p class="mt-2 text-xs text-zinc-400">After you do a job, mark it here. An admin has to approve it before you get the points.</p>` : ""}</section>`;
+}
+
+/* ---------- The week ---------- */
+
+function seatHtml(day, meal, job, seat, first) {
+  const { spots, me, can_edit, today, calendar } = state.data;
+  const at = `data-day="${day}" data-meal="${meal}" data-job="${job}" data-seat="${seat}"`;
+  const onJob = spots.filter((s) => s.day === day && s.meal === meal && s.job === job);
+  const s = onJob.find((x) => x.seat === seat);
+  if (s) {
+    const [label, color] = look(s);
+    const text = `${nameOf(s.brother_id)}${s.autofilled && s.status !== "planned" ? ' <span class="text-orange-300" aria-hidden="true">●</span>' : ""}`;
+    const title = `title="${nameOf(s.brother_id)}: ${label}${s.autofilled ? ", autofilled" : ""}"`;
+    const ring = s.brother_id === me ? " ring-2 ring-white" : "";
+    return can_edit ? button(text, "edit-seat", `${CHIP} ${color}${ring}`, `${at} ${title}`)
+      : `<span class="${CHIP} ${color}${ring}" ${title}>${text}</span>`;
+  }
+  if (calendar.closed || isOff(day)) return `<span class="${CHIP} border-zinc-800 text-zinc-500">Empty</span>`;
+  const label = `aria-label="${can_edit ? "Put someone on" : "Sign up for"} ${WEEKDAYS[weekday(day)]} ${jobLabel({ meal, job })}"`;
+  const open = `${CHIP} border-dashed border-zinc-600 text-zinc-300 hover:border-red-500 hover:text-white`;
+  if (can_edit) return button("+ Add", "edit-seat", open, `${at} ${label}`);
+  const canSign = me && day >= today && first && !onJob.some((x) => x.brother_id === me);
+  return canSign ? button("+ Sign up", "sign-up", open, `${at} ${label}`) : `<span class="${CHIP} border-zinc-800 text-zinc-500">Open</span>`;
+}
+
+function dayHtml(day) {
+  const { calendar, can_edit, today, spots } = state.data;
+  const off = isOff(day);
+  const inTerm = day >= calendar.starts_on && day <= calendar.ends_on;
+  const seats = Array.from({ length: calendar.people_per_job }, (_, i) => i + 1);
+  return `<section class="rounded-xl border ${day === today ? "border-red-500" : "border-zinc-800"} bg-zinc-900 p-2 min-w-0" aria-label="${WEEKDAYS[weekday(day)]} ${shortDay(day)}">
+    <h3 class="text-sm font-bold text-zinc-100">${WEEKDAYS[weekday(day)]} <span class="font-normal text-zinc-400">${shortDay(day)}</span></h3>
+    <p class="mb-2 h-5 text-xs">${can_edit && inTerm && !calendar.closed ? button(off ? "Day off (undo)" : "Make it a day off", "day-off", `text-xs ${off ? "text-purple-300" : "text-zinc-400"} hover:text-white`, `data-day="${day}"`) : off ? '<span class="text-purple-300">Day off</span>' : ""}</p>
+    ${MEALS.filter(([meal]) => calendar[`${meal}_days`].length).map(([meal, mealLabel]) => {
+      const has = inTerm && calendar[`${meal}_days`].includes(weekday(day));
+      // On a computer, days without a meal keep its space so the rows line up.
+      return `<div class="${has ? "" : "hidden lg:block lg:invisible"}" ${has ? "" : 'aria-hidden="true"'}>${JOBS.map(([job, label]) => {
+        const free = seats.find((n) => !spots.some((s) => s.day === day && s.meal === meal && s.job === job && s.seat === n));
+        return `<div class="mb-2"><p class="mb-1 text-xs text-zinc-400">${mealLabel} ${label}</p>
+          <div class="grid grid-cols-2 gap-1 lg:grid-cols-1">${seats.map((n) => (has ? seatHtml(day, meal, job, n, n === free) : `<span class="${CHIP}">-</span>`)).join("")}</div></div>`;
+      }).join("")}</div>`;
+    }).join("")}</section>`;
+}
+
+function needHtml() {
+  const { can_edit, calendar, week_excusals } = state.data;
+  if (!can_edit) return "";
+  const need = stillNeed(state.week);
+  const excused = week_excusals.filter((e) => e.week === state.week);
+  const over = addDays(state.week, 6) < state.data.today;
+  return `<section class="${CARD} mt-6 text-sm">
+    <div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">${over ? "Didn't sign up" : "Haven't signed up"} this week (${need.length})</h2>
+      ${need.length && !over && !calendar.closed ? button("Autofill open spots", "autofill", PRIMARY) : ""}</div>
+    ${need.length ? `<ul class="flex flex-wrap gap-2">${need.map((id) => `<li class="flex items-center gap-2 rounded-lg border border-zinc-700 px-2 py-1">${nameOf(id)}${calendar.closed ? "" : button("Excuse", "excuse-week", LINK, `data-id="${id}"`)}</li>`).join("")}</ul>`
+      : `<p class="text-zinc-400">${state.data.meal_plan.length ? "Everyone on the meal plan is covered." : "Nobody is on the meal plan yet. Add people in Setup."}</p>`}
+    ${excused.length ? `<h3 class="mt-4 mb-2 font-semibold">Excused this week</h3><ul class="flex flex-wrap gap-2">${excused.map((e) => `<li class="flex items-center gap-2 rounded-lg border border-purple-600 px-2 py-1">${nameOf(e.brother_id)}${calendar.closed ? "" : button("Undo", "unexcuse-week", LINK, `data-id="${e.brother_id}"`)}</li>`).join("")}</ul>` : ""}</section>`;
+}
+
+function calendarHtml() {
+  const { calendar, today } = state.data;
+  const list = weeks();
+  const at = list.indexOf(state.week);
+  const days = [0, 1, 2, 3, 4, 5, 6].filter((d) => calendar.lunch_days.includes(d) || calendar.dinner_days.includes(d));
+  return `${calendar.closed ? `<p class="${CARD} mb-6 text-sm">This term is closed, so nothing can be changed.</p>` : ""}
+    ${mineHtml()}
+    <div class="mb-4 flex items-center gap-2">
+      ${button("←", "week", SMALL, `data-week="${list[at - 1] ?? ""}" aria-label="Week before" ${at ? "" : "disabled"}`)}
+      <select data-change="week" aria-label="Week" class="${INPUT} min-w-0">${list.map((w, i) => `<option value="${w}" ${w === state.week ? "selected" : ""}>Week ${i + 1}: ${shortDay(w)} to ${shortDay(addDays(w, 6))}${today >= w && today <= addDays(w, 6) ? " (now)" : ""}</option>`).join("")}</select>
+      ${button("→", "week", SMALL, `data-week="${list[at + 1] ?? ""}" aria-label="Week after" ${at < list.length - 1 ? "" : "disabled"}`)}
+    </div>
+    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-(--days)" style="--days: repeat(${days.length}, minmax(0, 1fr))">${days.map((d) => dayHtml(addDays(state.week, d))).join("")}</div>
+    <ul class="mt-4 flex flex-wrap gap-2 text-xs" aria-label="What the colors mean">${Object.entries(STATUS).map(([key, [label, color]]) => {
+      const points = { done: calendar.points_done, solo: calendar.points_solo, missed: calendar.points_missed, excused: 0 }[key];
+      return `<li class="rounded border px-2 py-0.5 font-semibold ${color}">${label}${points === undefined ? "" : ` (${signed(points)})`}</li>`;
+    }).join("")}</ul>
+    ${needHtml()}`;
+}
+
+/* ---------- Approve ---------- */
+
+const MARKS = [["done", "Did it"], ["solo", "Did it solo"], ["missed", "Missed it"], ["excused", "Excuse"]];
+const markButtons = (s, marks = MARKS) => marks.map(([status, label]) =>
+  button(label, "mark", SMALL, `data-id="${s.id}" data-status="${status}"`)).join("");
+
+function approveHtml() {
+  const waiting = toApprove(), late = notMarked();
+  const row = (s, note) => `<li class="${CARD} flex flex-wrap items-center gap-3 text-sm"><div class="grow"><p class="font-semibold text-zinc-100">${nameOf(s.brother_id)}</p>
+    <p class="text-zinc-400">${spotLabel(s)}${note}</p></div><div class="flex flex-wrap gap-2">${markButtons(s)}</div></li>`;
+  return `<div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">Needs approval (${waiting.length})</h2>
+      ${waiting.length > 1 ? button("Approve all", "approve-all", PRIMARY) : ""}</div>
+    ${waiting.length ? `<ul class="mb-8 space-y-3">${waiting.map((s) => row(s, s.claimed_solo ? '. <b class="text-blue-300">Says they did it alone.</b>' : ". Says they did it.")).join("")}</ul>` : `<p class="${CARD} mb-8 text-zinc-400">Nothing to approve.</p>`}
+    <h2 class="mb-3 text-lg font-bold">Past jobs nobody marked (${late.length})</h2>
+    ${late.length ? `<ul class="space-y-3">${late.map((s) => row(s, s.autofilled ? ". Autofilled." : "")).join("")}</ul>` : `<p class="${CARD} text-zinc-400">None.</p>`}`;
+}
+
+/* ---------- Pop-ups ---------- */
+
+function seatDialog({ day, meal, job, seat }) {
+  const { spots, brothers, calendar, today } = state.data;
+  const s = spots.find((x) => x.day === day && x.meal === meal && x.job === job && x.seat === Number(seat));
+  const title = spotLabel({ day, meal, job });
+  const list = people(brothers.filter((b) => b.new_member === calendar.new_members || b.id === s?.brother_id));
+  const marks = MARKS.filter(([status]) => status === "excused" || day <= today);
+  openDialog(`<h2 class="text-xl font-bold mb-1">${title}</h2>
+    ${s ? `<p class="mb-4 text-zinc-300">${nameOf(s.brother_id)}: ${look(s)[0]}${s.claimed_solo ? ", says they did it alone" : ""}${s.autofilled ? " (autofilled)" : ""}</p>` : '<p class="mb-4 text-zinc-400">Nobody is on this spot.</p>'}
+    ${s && !calendar.closed ? `<div class="mb-5 flex flex-wrap gap-2">${markButtons(s, marks)}${["planned"].includes(s.status) ? "" : markButtons(s, [["planned", "Clear mark"]])}</div>` : ""}
+    ${calendar.closed ? button("Close", "close-dialog") : `<form data-form="seat" data-day="${day}" data-meal="${meal}" data-job="${job}" data-seat="${seat}" class="space-y-4">
+      ${choice(s ? "Put someone else here instead" : "Who's doing it?", "brother_id", [{ key: "", label: "Choose..." }, ...list], "")}
+      <p data-dialog-error role="alert" class="hidden text-sm text-red-400"></p>
+      <div class="flex items-center gap-2"><button class="${PRIMARY}">Save</button>${button("Cancel", "close-dialog")}
+      ${s ? `<span class="ml-auto">${button("Take them off", "leave", LINK, `data-id="${s.id}"`)}</span>` : ""}</div></form>`}`);
+}
+
+let plan = null;
+
+async function planAutofill() {
+  plan = { week: state.week, ...await send("POST", here("/autofill"), { week: state.week }) };
+  const { picks, left_out: leftOut, still_open: open } = plan;
+  openDialog(`<h2 class="text-xl font-bold mb-2">Autofill this week</h2>
+    ${picks.length ? `<p class="mb-3 text-sm text-zinc-400">These people haven't signed up. Nothing is saved until you press the button.</p>
+      <ul class="mb-4 max-h-72 overflow-y-auto text-sm">${picks.map((p) => `<li class="flex justify-between gap-3 border-t border-zinc-800 py-1.5"><b class="text-orange-400">${nameOf(p.brother_id)}</b><span>${spotLabel(p)}</span></li>`).join("")}</ul>`
+      : '<p class="mb-4 text-sm">There are no open spots left this week.</p>'}
+    ${leftOut.length ? `<p class="mb-3 text-sm text-amber-300">No spot left for: ${leftOut.map(nameOf).join(", ")}</p>` : ""}
+    ${picks.length && open ? `<p class="mb-3 text-sm text-zinc-400">${spotsText(open)} will still be open.</p>` : ""}
+    <div class="flex flex-wrap gap-2">${picks.length ? `${button(`Put ${picks.length === 1 ? "them" : `all ${picks.length}`} in`, "save-autofill", PRIMARY)}${button("Shuffle", "autofill")}` : ""}${button("Cancel", "close-dialog", PLAIN)}</div>`);
+}
+
+/* ---------- Putting it together ---------- */
+
+function render() {
+  const { data } = state;
+  const { calendar, calendars, can_edit } = data;
+  const count = calendar && can_edit ? toApprove().length : 0;
+  const tabs = [["calendar", "Calendar"], ...(can_edit ? [["approve", `Approve${count ? ` (${count})` : ""}`]] : []), ["points", "Points"], ...(can_edit ? [["setup", "Setup"]] : [])];
+  if (!tabs.some(([key]) => key === state.tab)) state.tab = "calendar";
+  if (!calendar && can_edit) state.tab = "setup";
+  tabsEl.innerHTML = calendar || can_edit ? tabs.map(([key, label]) => tabButton(key, label, key === state.tab)).join("") : "";
+  if (!calendar && state.tab !== "setup") {
+    view.innerHTML = `<p class="${CARD}">There's no wash/wait on calendar yet.</p>`;
+    return;
+  }
+  const picker = calendars.length > 1 ? `<label class="mb-4 block text-sm text-zinc-400">Term<select data-change="calendar" class="${INPUT} mt-1 block">${options(calendars.map((c) => ({ key: c.id, label: esc(c.name) + (c.closed ? " (closed)" : "") })), calendar.id)}</select></label>` : "";
+  view.innerHTML = picker + { calendar: calendarHtml, approve: approveHtml, points: pointsHtml, setup: setupHtml }[state.tab]();
+}
+setDraw(render);
+
+const claim = (id, body) => change(() => send("PUT", `/spots/${id}/claim`, body), body.done ? "Sent. An admin has to approve it." : "Undone.");
+const excuseWeek = (id, excused) => change(() => send("PUT", here("/week-excusal"), { week: state.week, brother_id: id, excused }), `${person(id).last_name} ${excused ? "is excused" : "isn't excused"} this week.`);
+
+function showWeek(week) {
+  state.week = week;
+  render();
+}
+
+runPage({
+  openTab: async (tab) => {
+    await refresh();
+    state.tab = tab;
+    render();
+  },
+  actions: {
+    ...setupActions,
+    week: (_, el) => showWeek(el.dataset.week),
+    "edit-seat": (_, el) => seatDialog(el.dataset),
+    "sign-up"(_, el) {
+      const { day, meal, job } = el.dataset;
+      dialogForm("sign-up", spotLabel({ day, meal, job }), `
+        <input type="hidden" name="day" value="${day}" /><input type="hidden" name="meal" value="${meal}" /><input type="hidden" name="job" value="${job}" />
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="every_week" class="accent-red-600" />Every ${WEEKDAYS[weekday(day)]} for the rest of the term, when it's open</label>
+        <p class="text-sm text-zinc-400">You can take yourself off until the day before.</p>`, { save: "Sign me up" });
+    },
+    claim: (id) => claim(id, { done: true }),
+    "claim-solo": (id) => claim(id, { done: true, solo: true }),
+    "undo-claim": (id) => claim(id, { done: false }),
+    async leave(id) {
+      const s = spotById(id);
+      if (confirm(`Take ${s.brother_id === state.data.me ? "yourself" : person(s.brother_id).last_name} off ${spotLabel(s)}?`)) await change(() => send("DELETE", `/spots/${id}`), "Taken off.");
+    },
+    mark: (id, el) => change(() => send("PUT", "/spots/status", { ids: [id], status: el.dataset.status })),
+    "approve-all": () => change(() => send("PUT", "/spots/status", { ids: toApprove().map((s) => s.id), status: "approve" }), ({ saved }) => `Approved ${saved}.`),
+    "excuse-week": (id) => excuseWeek(id, true),
+    "unexcuse-week": (id) => excuseWeek(id, false),
+    async "day-off"(_, el) {
+      const { day } = el.dataset;
+      const off = !isOff(day);
+      if (!off || confirm(`Make ${WEEKDAYS[weekday(day)]} ${shortDay(day)} a day off? Everyone on it is excused and nobody can sign up.`)) await change(() => send("PUT", here("/day-off"), { day, off }));
+    },
+    autofill: planAutofill,
+    "save-autofill": () => change(() => send("POST", here("/autofill/save"), { week: plan.week, picks: plan.picks }),
+      ({ added, skipped }) => `Put in ${plural(added, "person", "people")}.${skipped ? ` Skipped ${skipped}, because something changed while you were looking.` : ""}`),
+  },
+  changes: {
+    ...setupChanges,
+    week: (el) => showWeek(el.value),
+    calendar: async (el) => { state.week = null; await refresh(Number(el.value)); render(); },
+  },
+  forms: {
+    ...setupForms,
+    me(form) {
+      const id = Number(values(form).brother_id);
+      if (!confirm(`Are you ${person(id).last_name}? You can't change this yourself later.`)) return;
+      return change(() => send("PUT", "/me", { brother_id: id }), "You're all set to sign up.");
+    },
+    "sign-up": (form) => change(() => send("POST", here("/signup"), { ...values(form), every_week: form.every_week.checked }), ({ added }) => `Signed up for ${spotsText(added)}.`),
+    async seat(form) {
+      const id = values(form).brother_id;
+      if (!id) throw new Error("Choose someone first.");
+      const { day, meal, job, seat } = form.dataset;
+      await change(() => send("PUT", here("/spot"), { day, meal, job, seat: Number(seat), brother_id: Number(id) }));
+    },
+  },
+});
+
+// Others are signing up too, so catch up when someone comes back to the page.
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || dialog.open || state.tab !== "calendar" || !state.data) return;
+  await refresh().catch(() => {});
+  if (!dialog.open && state.tab === "calendar") render();
+});
+
+refresh().then(render).catch((error) => {
+  view.innerHTML = "";
+  showMessage(error.message, true);
+});

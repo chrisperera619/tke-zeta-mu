@@ -3,6 +3,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from rush_social_tables import create_tables
+from wash_tables import create_wash_tables
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
@@ -193,4 +194,5 @@ def init_db():
                     "INSERT INTO rooms (house, name, capacity) VALUES (%s, %s, %s)",
                     DEFAULT_ROOMS)
             create_tables(cur)
+            create_wash_tables(cur)
         conn.commit()
