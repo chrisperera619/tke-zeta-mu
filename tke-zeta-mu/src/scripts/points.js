@@ -41,6 +41,8 @@ let edits = new Map(); // "brotherId:category" -> new value, for the term being 
 const opened = new Set();
 
 const byName = (a, b) => a.last_name.localeCompare(b.last_name);
+// Like the master sheet: seniors are seniors, and everyone else goes by the class they rushed in.
+const classOf = (b) => (b.school_year === "Senior" ? "Senior" : b.rush_class);
 const brother = (id) => data.brothers.find((b) => b.id === id);
 const tone = (n) => (n < 0 ? "text-red-400" : n === 0 ? "text-zinc-500" : "");
 
@@ -116,7 +118,7 @@ const GROUPS = [
 
 function ranked() {
   const people = data.brothers.filter((b) =>
-    group === "all" || (group === "in_house" ? b.in_house : b.school_year === group));
+    group === "all" || (group === "in_house" ? b.in_house : classOf(b) === group));
   return people.map((b, i) => ({ ...b, rank: i + 1, diff: i ? people[i - 1].total - b.total : 0 }));
 }
 
@@ -150,7 +152,7 @@ function standingsRows() {
         <span class="text-zinc-400 font-normal">${esc(b.first_name)}</span></button></td>
       <td class="${TD} text-right font-bold tabular-nums ${tone(b.total)}">${b.total}</td>
       <td class="${TD} text-right tabular-nums text-zinc-400">${b.diff}</td>
-      <td class="${TD}">${b.school_year}</td>
+      <td class="${TD}">${classOf(b)}</td>
       <td class="${TD}">${b.in_house ? "In house" : ""}</td>
     </tr>
     ${opened.has(b.id) ? `<tr><td colspan="6" class="px-3 py-3 bg-zinc-900/60 whitespace-normal">${detail(b)}</td></tr>` : ""}`,
@@ -170,7 +172,7 @@ function renderStandings() {
         <th class="${TH} text-right" title="Points behind the person above">Diff</th><th class="${TH}">Class</th><th class="${TH}">Living</th></tr></thead>
       <tbody id="standings-body">${standingsRows()}</tbody>
     </table></div>
-    <p class="text-sm text-zinc-500 mt-3">Select a name to see where the points came from.</p>`;
+    <p class="text-sm text-zinc-500 mt-3">Select a name to see where the points came from. Everyone except seniors is listed under the class they rushed in.</p>`;
 }
 
 /* ---------- Breakdown ---------- */
@@ -228,7 +230,7 @@ function renderStats() {
         <tbody>${people("Everyone", data.brothers)}
           ${people("In house", data.brothers.filter((b) => b.in_house))}
           ${people("Out of house", data.brothers.filter((b) => !b.in_house))}
-          ${[...YEARS].reverse().map((y) => people(y, data.brothers.filter((b) => b.school_year === y))).join("")}</tbody>
+          ${[...YEARS].reverse().map((y) => people(y, data.brothers.filter((b) => classOf(b) === y))).join("")}</tbody>
       </table></section>
     </div>`;
 }
