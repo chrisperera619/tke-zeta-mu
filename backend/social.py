@@ -348,7 +348,7 @@ def add_guests(ident: int, data: GuestsIn, user=Depends(get_current_user)):
     """
     chair = is_social_chair(user)
     if not can_add_guests(user):
-        raise HTTPException(status_code=403, detail="You have to pay social before you can add guests.")
+        raise HTTPException(status_code=403, detail="You need social privileges to add guests. You get them once you've paid social in full.")
     if data.door and not chair:
         raise HTTPException(status_code=403, detail="Use Vouch to add someone at the door.")
     added, waitlisted, blocked, arrived = [], [], [], []

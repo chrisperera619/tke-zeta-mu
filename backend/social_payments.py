@@ -22,6 +22,7 @@ class AmountIn(BaseModel):
 class PaymentIn(BaseModel):
     paid: Decimal | None = Field(default=None, ge=0, le=100_000, decimal_places=2)  # in total so far
     risk_manager: Literal["", "past", "current"] | None = None
+    privileges: bool | None = None  # turned on by hand; paying in full turns them on anyway
 
 
 @router.get("")
@@ -30,7 +31,9 @@ def get_payments(user=Depends(get_current_user)):
         cents = conn.execute("SELECT payment_cents FROM social_settings").fetchone()["payment_cents"]
         people = conn.execute(
             f"""
-            SELECT u.id, u.name, u.risk_manager, u.paid_cents, {OWED} AS owed_cents, {HAS_PAID} AS has_paid
+            SELECT u.id, u.name, u.risk_manager, u.paid_cents, {OWED} AS owed_cents, {HAS_PAID} AS has_paid,
+                   ({HAS_PAID} OR u.role = 'admin' OR u.social_role IN ('social', 'chair')) AS auto_privileges,
+                   u.social_privileges
             FROM users u CROSS JOIN social_settings cfg WHERE u.approved = 1 ORDER BY lower(u.name), u.id
             """).fetchall()
     return {"payment_cents": cents, "can_edit": can_edit_payments(user), "people": people}
@@ -48,21 +51,23 @@ def set_amount(data: AmountIn, user=Depends(require_payment_editor)):
 def start_new_term(user=Depends(require_payment_editor)):
     """Everyone has to pay again. Risk managers stay as they are."""
     with get_db() as conn:
-        count = conn.execute("UPDATE users SET paid_cents = 0 WHERE paid_cents > 0").rowcount
-        social_log(conn, user, f"Started a new term: cleared what {count} people had paid")
+        count = conn.execute("UPDATE users SET paid_cents = 0, social_privileges = FALSE WHERE paid_cents > 0 OR social_privileges").rowcount
+        social_log(conn, user, f"Started a new term: cleared payments and social privileges for {count} people")
     return {"count": count}
 
 
 @router.put("/{ident}")
 def set_payment(ident: int, data: PaymentIn, user=Depends(require_payment_editor)):
-    if data.paid is None and data.risk_manager is None:
+    if data.paid is None and data.risk_manager is None and data.privileges is None:
         raise HTTPException(status_code=400, detail="Nothing to change.")
     with get_db() as conn:
         person = conn.execute(
             """
-            UPDATE users SET paid_cents = COALESCE(%s, paid_cents), risk_manager = COALESCE(%s, risk_manager)
+            UPDATE users SET paid_cents = COALESCE(%s, paid_cents), risk_manager = COALESCE(%s, risk_manager),
+                             social_privileges = COALESCE(%s, social_privileges)
             WHERE id = %s AND approved = 1 RETURNING name
-            """, (None if data.paid is None else int(data.paid * 100), data.risk_manager, ident)).fetchone()
+            """, (None if data.paid is None else int(data.paid * 100), data.risk_manager, data.privileges,
+                  ident)).fetchone()
         if not person:
             raise HTTPException(status_code=404, detail="That account is gone or not approved yet.")
         if data.paid:
@@ -78,4 +83,6 @@ def set_payment(ident: int, data: PaymentIn, user=Depends(require_payment_editor
             social_log(conn, user, f"Set {person['name']}'s social paid so far to ${data.paid:.2f}")
         if data.risk_manager is not None:
             social_log(conn, user, f"Marked {person['name']} as {RISK_LABELS[data.risk_manager]}")
+        if data.privileges is not None:
+            social_log(conn, user, f"Turned {person['name']}'s social privileges {'on' if data.privileges else 'off'}")
     return {"id": ident}

@@ -9,11 +9,13 @@ DEFAULT_QUESTIONS = [
 
 TABLES = """
     -- Rush: '' (everyone), 'interviewer' or 'chair'. Social: '', 'social', 'hypophetes' or 'chair'.
-    -- Website admins count as a chair in both. Members can add party guests once they've paid social.
+    -- Website admins count as a chair in both. Members can add party guests once they've paid social,
+    -- or if social_privileges was turned on for them by hand.
     ALTER TABLE users ADD COLUMN IF NOT EXISTS rush_role TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS can_vote BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS social_role TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS risk_manager TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS social_privileges BOOLEAN NOT NULL DEFAULT FALSE;
     -- The Front Door level is gone.
     UPDATE users SET social_role = '' WHERE social_role = 'front_door';
 

@@ -18,7 +18,7 @@ def get_current_user(session_token: str | None = Cookie(default=None)):
         user = conn.execute(
             f"""
             SELECT u.id, u.name, u.email, u.role, u.approved,
-                   u.rush_role, u.can_vote, u.social_role, {HAS_PAID} AS has_paid
+                   u.rush_role, u.can_vote, u.social_role, u.social_privileges, {HAS_PAID} AS has_paid
             FROM sessions s
             JOIN users u ON u.id = s.user_id
             CROSS JOIN social_settings cfg
@@ -79,8 +79,8 @@ def is_social_staff(user):
 
 
 def can_add_guests(user):
-    """Members have to pay all of social first. Current risk managers don't pay."""
-    return is_social_staff(user) or user["has_paid"]
+    """Members need social privileges: from paying all of social, or turned on for them by hand."""
+    return is_social_staff(user) or user["has_paid"] or user["social_privileges"]
 
 
 def can_edit_payments(user):

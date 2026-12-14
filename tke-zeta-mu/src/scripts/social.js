@@ -170,7 +170,7 @@ function partyHtml() {
         <input name="name" data-search value="${esc(search)}" placeholder="${adding ? "Enter guest name" : "Search guests"}" autocomplete="off" maxlength="100" class="${INPUT} mt-4 block w-full text-base font-normal tracking-normal" /></label>
       <div id="name-warning" aria-live="polite"></div>
       ${adding ? `<div class="flex gap-3">${add("male")}${add("female")}</div>${button("Paste a list", "paste-guests", `${PLAIN} w-full`)}`
-        : `<p class="text-sm text-zinc-400">${data.can_add ? "The list is closed, so you can't add anyone." : "You can look at the list. Once you've paid social, you can add guests."}</p>`}</div></form>
+        : `<p class="text-sm text-zinc-400">${data.can_add ? "The list is closed, so you can't add anyone." : "You can look at the list. You need social privileges to add guests, which you get once you've paid social in full."}</p>`}</div></form>
     <div id="lists" class="grid items-start gap-4 lg:grid-cols-2">${listsHtml()}</div>
     ${adding && data.groups.length ? `<section class="${CARD} mt-8 text-center"><h3 class="mb-4 text-sm font-bold uppercase tracking-[0.2em] text-red-400">Add one of your groups</h3><div class="flex flex-wrap justify-center gap-2">${data.groups.map((g) =>
       button(`${esc(g.name)} (${g.members.length})`, "add-group-guests", PLAIN, `data-id="${g.id}" ${g.members.length ? "" : "disabled"}`)).join("")}</div></section>` : ""}
