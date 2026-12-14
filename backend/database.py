@@ -4,6 +4,29 @@ from psycopg.rows import dict_row
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
+DEFAULT_ROOMS = [
+    ("Big House", "Goon Room", 2),
+    ("Big House", "LN8", 3),
+    ("Big House", "Pantry", 1),
+    ("Big House", "Kitchen", 1),
+    ("Big House", "Cave", 2),
+    ("Big House", "L Room", 2),
+    ("Big House", "Room 2", 2),
+    ("Big House", "Oven", 1),
+    ("Big House", "Cryso Suite", 1),
+    ("Big House", "Cell Zero", 2),
+    ("Big House", "Tool Shed", 3),
+    ("Small House", "Quad Right", 2),
+    ("Small House", "Quad Left", 2),
+    ("Small House", "Aisle 10", 2),
+    ("Small House", "Maroon Room", 1),
+    ("Small House", "Snake Pit", 2),
+    ("Small House", "Pine Room", 2),
+    ("Small House", "Super Structure", 2),
+    ("Small House", "Front Room", 1),
+    ("Small House", "21", 3),
+]
+
 def get_db():
     return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
@@ -26,5 +49,75 @@ def init_db():
                     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
+
+                CREATE TABLE IF NOT EXISTS brothers (
+                    id SERIAL PRIMARY KEY,
+                    last_name TEXT NOT NULL,
+                    first_name TEXT NOT NULL DEFAULT '',
+                    school_year TEXT NOT NULL,
+                    rush_class TEXT NOT NULL,
+                    in_house BOOLEAN NOT NULL DEFAULT FALSE,
+                    bill_payments INTEGER NOT NULL DEFAULT 0,
+                    fbps INTEGER NOT NULL DEFAULT 0,
+                    strikes INTEGER NOT NULL DEFAULT 0,
+                    iqp_term TEXT NOT NULL DEFAULT '',
+                    iqp_weeks INTEGER NOT NULL DEFAULT 0,
+                    prev_d_pre INTEGER NOT NULL DEFAULT 0,
+                    prev_d_post INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS brothers_last_name_key
+                    ON brothers (lower(last_name));
+
+                CREATE TABLE IF NOT EXISTS point_entries (
+                    brother_id INTEGER NOT NULL REFERENCES brothers(id) ON DELETE CASCADE,
+                    term TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    points INTEGER NOT NULL,
+                    PRIMARY KEY (brother_id, term, category)
+                );
+
+                CREATE TABLE IF NOT EXISTS positions (
+                    id SERIAL PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    ab_brother_id INTEGER REFERENCES brothers(id) ON DELETE SET NULL,
+                    ab_points INTEGER NOT NULL DEFAULT 0,
+                    cd_brother_id INTEGER REFERENCES brothers(id) ON DELETE SET NULL,
+                    cd_points INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS point_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    iqp_rate DOUBLE PRECISION NOT NULL DEFAULT 0.08,
+                    class_factor DOUBLE PRECISION NOT NULL DEFAULT 1,
+                    count_ab_positions BOOLEAN NOT NULL DEFAULT TRUE,
+                    count_cd_positions BOOLEAN NOT NULL DEFAULT FALSE,
+                    max_capacity INTEGER NOT NULL DEFAULT 39
+                );
+
+                CREATE TABLE IF NOT EXISTS rooms (
+                    id SERIAL PRIMARY KEY,
+                    house TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    capacity INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS room_assignments (
+                    brother_id INTEGER PRIMARY KEY REFERENCES brothers(id) ON DELETE CASCADE,
+                    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS points_log (
+                    id SERIAL PRIMARY KEY,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    user_name TEXT NOT NULL,
+                    action TEXT NOT NULL
+                );
             """)
+            # The settings row is only created on the first run, so use it to add the
+            # starting rooms once. Rooms an admin deletes later stay deleted.
+            cur.execute("INSERT INTO point_settings (id) VALUES (1) ON CONFLICT DO NOTHING")
+            if cur.rowcount == 1:
+                cur.executemany(
+                    "INSERT INTO rooms (house, name, capacity) VALUES (%s, %s, %s)",
+                    DEFAULT_ROOMS)
         conn.commit()

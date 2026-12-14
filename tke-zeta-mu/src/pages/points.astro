@@ -2,8 +2,16 @@
 import Layout from "../layouts/Layout.astro";
 ---
 <Layout title="Points | TKE Zeta Mu">
-  <h1 class="text-3xl font-bold mb-4">Points</h1>
-  <p class="text-zinc-400">
-    Points tracker and standings will live here.
-  </p>
+  <h1 class="text-3xl font-bold mb-6">Points</h1>
+  <div id="points-tabs" role="tablist" aria-label="Points sections" class="flex flex-wrap gap-2 mb-6"></div>
+  <p id="points-message" role="status" class="hidden mb-4"></p>
+  <div id="points-view" class="scheme-dark text-zinc-300">Loading points...</div>
+  <dialog
+    id="points-dialog"
+    class="scheme-dark m-auto w-full max-w-lg bg-zinc-900 text-zinc-100 border border-zinc-700 rounded-2xl p-6 backdrop:bg-black/70"
+  ></dialog>
 </Layout>
+
+<script>
+  import "../scripts/points.js";
+</script>

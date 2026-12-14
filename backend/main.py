@@ -5,7 +5,9 @@ from fastapi import FastAPI, HTTPException, Response, Cookie, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from pwdlib import PasswordHash
+from auth import get_current_user
 from database import get_db, init_db
+from points import router as points_router
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 
@@ -32,23 +34,6 @@ class SignUpRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
-
-def get_current_user(session_token: str | None = Cookie(default=None)):
-    if not session_token:
-        raise HTTPException(status_code=401, detail="Not logged in")
-    with get_db() as conn:
-        user = conn.execute(
-            """
-            SELECT u.id, u.name, u.email, u.role, u.approved
-            FROM sessions s
-            JOIN users u ON u.id = s.user_id
-            WHERE s.token = %s
-            """,
-            (session_token,),
-        ).fetchone()
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid session")
-    return user
 
 @app.post("/api/signup")
 def signup(data: SignUpRequest):
@@ -143,6 +128,8 @@ def delete_user(user_id: int, user=Depends(get_current_user)):
         conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
         conn.commit()
     return {"message": f"User {user_id} removed"}
+
+app.include_router(points_router)
 
 # The Astro site lives in ../tke-zeta-mu and builds to ../tke-zeta-mu/dist.
 # Override with FRONTEND_DIST if the build output is placed elsewhere.
