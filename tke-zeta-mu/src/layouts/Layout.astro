@@ -34,18 +34,34 @@ const navLinks = [
           </a>
 
           {requireAuth && (
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-3 text-sm font-medium">
+            <button
+              type="button"
+              id="menu-toggle"
+              aria-expanded="false"
+              aria-controls="nav-menu"
+              class="lg:hidden flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2 text-sm font-semibold"
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h12" /></svg>
+              <span id="menu-label">Menu</span>
+            </button>
+          )}
+          {requireAuth && (
+            <div
+              id="nav-menu"
+              class="hidden w-full grid-cols-2 gap-2 text-sm font-medium lg:flex lg:w-auto lg:items-center lg:gap-4"
+            >
               {navLinks.map((link) => (
                 <a
                   href={link.href}
                   data-nav
-                  class={currentPath === link.href ? "text-red-400" : "hover:text-red-400 text-zinc-300"}
+                  aria-current={currentPath === link.href ? "page" : undefined}
+                  class={`max-lg:rounded-lg max-lg:border max-lg:bg-zinc-900 max-lg:px-4 max-lg:py-3 ${currentPath === link.href ? "text-red-400 max-lg:border-red-500/60" : "hover:text-red-400 text-zinc-300 max-lg:border-zinc-800"}`}
                 >
                   {link.label}
                 </a>
               ))}
 
-              <div id="nav-auth" class="flex items-center gap-4"></div>
+              <div id="nav-auth" class="flex items-center gap-4 max-lg:col-span-2 max-lg:justify-between max-lg:border-t max-lg:border-zinc-800 max-lg:pt-4 max-lg:pb-1"></div>
             </div>
           )}
         </nav>
@@ -94,6 +110,19 @@ const navLinks = [
 
       closeBtn?.addEventListener("click", () => panel.classList.add("hidden"));
 
+      // On phones the links are behind a Menu button.
+      const menu = document.getElementById("nav-menu");
+      const menuToggle = document.getElementById("menu-toggle");
+      function showMenu(open) {
+        menu.classList.toggle("hidden", !open);
+        menu.classList.toggle("grid", open);
+        menuToggle.setAttribute("aria-expanded", String(open));
+      }
+      menuToggle?.addEventListener("click", () => {
+        panel.classList.add("hidden");
+        showMenu(menu.classList.contains("hidden"));
+      });
+
       function esc(s) {
         return String(s).replace(/[&<>"']/g, (c) => ({
           "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -109,6 +138,7 @@ const navLinks = [
         const approved = users.filter((u) => u.approved);
 
         badgeEl.textContent = pending.length > 0 ? `Users (${pending.length})` : "Users";
+        document.getElementById("menu-label").textContent = pending.length > 0 ? `Menu (${pending.length})` : "Menu";
 
         const pendingHtml = pending.length
           ? pending.map((u) => `
@@ -349,6 +379,7 @@ const navLinks = [
               approveToggle.textContent = "Users";
               approveToggle.addEventListener("click", () => {
                 panel.classList.toggle("hidden");
+                showMenu(false);
                 loadUsers(approveToggle, user.id);
               });
               navAuth.appendChild(approveToggle);
