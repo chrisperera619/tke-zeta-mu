@@ -43,6 +43,14 @@ TABLES = """
         UNIQUE (calendar_id, day, meal, job, brother_id)
     );
 
+    -- How it went for a new member who was there with their big. No row means not marked yet.
+    CREATE TABLE IF NOT EXISTS wash_little_marks (
+        spot_id INTEGER NOT NULL REFERENCES wash_spots(id) ON DELETE CASCADE,
+        brother_id INTEGER NOT NULL REFERENCES brothers(id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN ('claimed', 'done', 'solo', 'missed', 'excused')),
+        PRIMARY KEY (spot_id, brother_id)
+    );
+
     CREATE TABLE IF NOT EXISTS wash_meal_plan (
         calendar_id INTEGER NOT NULL REFERENCES wash_calendars(id) ON DELETE CASCADE,
         brother_id INTEGER NOT NULL REFERENCES brothers(id) ON DELETE CASCADE,

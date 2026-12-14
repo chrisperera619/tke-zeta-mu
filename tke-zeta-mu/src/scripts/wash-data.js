@@ -49,8 +49,19 @@ export const spotLabel = (s) => `${WEEKDAYS[weekday(s.day)]} ${shortDay(s.day)},
 /** What to show for a spot. Autofilled people stay orange until they've been marked. */
 export const look = (s) => STATUS[isOff(s.day) ? "excused" : s.status === "planned" && s.autofilled ? "autofilled" : s.status];
 
-export const toApprove = () => state.data.spots.filter((s) => s.status === "claimed" && !isOff(s.day));
-export const notMarked = () => state.data.spots.filter((s) => s.status === "planned" && s.day < state.data.today && !isOff(s.day));
+/** Everyone on a spot: whoever signed up, then the new members with them, each with their own mark. */
+export function onSpot(s) {
+  const marks = state.data.little_marks.filter((m) => m.spot_id === s.id);
+  const ids = new Set([...littles(s.brother_id).map((b) => b.id), ...marks.map((m) => m.brother_id)]);
+  return [s, ...[...ids].map((id) => ({ ...s, little: true, autofilled: false, claimed_solo: false, status: "planned", points: 0, ...marks.find((m) => m.brother_id === id), brother_id: id }))];
+}
+
+export const everyone = () => state.data.spots.flatMap(onSpot);
+
+// Jobs where anyone on them needs approval, and past ones where anyone hasn't been marked.
+export const toApprove = () => state.data.spots.filter((s) => !isOff(s.day) && onSpot(s).some((p) => p.status === "claimed"));
+export const notMarked = () => state.data.spots.filter((s) => s.day < state.data.today && !isOff(s.day)
+  && onSpot(s).some((p) => p.status === "planned") && !onSpot(s).some((p) => p.status === "claimed"));
 
 export const people = (list) => [...list].sort((a, b) => a.last_name.localeCompare(b.last_name))
   .map((b) => ({ key: b.id, label: esc(b.first_name ? `${b.last_name}, ${b.first_name}` : b.last_name) }));

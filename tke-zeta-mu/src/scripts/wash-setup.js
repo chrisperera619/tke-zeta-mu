@@ -1,14 +1,15 @@
 // The Points and Setup tabs on the Wash/Wait On page.
 import { LINK, dialogForm, plural, readNames, values, view } from "./page.js";
 import { CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, esc, field, options, showMessage } from "./ui.js";
-import { WEEKDAYS, change, here, isOff, nameOf, people, person, send, shortDay, state } from "./wash-data.js";
+import { WEEKDAYS, change, everyone, here, isOff, nameOf, people, person, send, shortDay, state } from "./wash-data.js";
 
 /* ---------- Points ---------- */
 
 export function pointsHtml() {
-  const { brothers, spots, adjustments, meal_plan, can_edit, calendar, terms } = state.data;
+  const { brothers, adjustments, meal_plan, can_edit, calendar, terms } = state.data;
+  const jobs = everyone();
   const rows = brothers.map((b) => {
-    const mine = spots.filter((s) => s.brother_id === b.id);
+    const mine = jobs.filter((s) => s.brother_id === b.id);
     const sum = (status) => mine.filter((s) => s.status === status).reduce((total, s) => total + s.points, 0);
     const row = { id: b.id, assigned: mine.length, done: sum("done"), solo: sum("solo"), missed: sum("missed"),
       excused: mine.filter((s) => s.status === "excused" || isOff(s.day)).length, manual: adjustments[b.id] ?? 0 };
@@ -45,7 +46,7 @@ function bigsHtml() {
   const list = people(brothers.filter((b) => !b.new_member));
   const news = people(brothers.filter((b) => b.new_member));
   return `<section class="${CARD} mb-6 text-sm"><h2 class="mb-1 text-lg font-bold">New members and their bigs (${news.length})</h2>
-    <p class="mb-3 text-zinc-400">New members do every job their big is on. They don't sign up and don't get points here. ${news.length ? "" : "To add some, tick New member for them on the Points page."}</p>
+    <p class="mb-3 text-zinc-400">New members do every job their big is on. They don't sign up, but they get points like their big once you approve them. ${news.length ? "" : "To add some, tick New member for them on the Points page."}</p>
     ${news.length ? `<ul class="mb-4 grid gap-2 sm:grid-cols-2">${news.map((b) => `<li class="flex items-center gap-2"><span class="w-32 truncate">${b.label}</span>
       <select data-change="big" data-person="${b.key}" aria-label="Big for ${b.label}" class="${INPUT} min-w-0 grow py-1!">${options([{ key: "", label: "No big set" }, ...list], person(b.key).big_id ?? "")}</select></li>`).join("")}</ul>
     <details><summary class="cursor-pointer font-semibold">Paste them from the sheet instead</summary>

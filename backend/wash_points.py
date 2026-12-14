@@ -1,14 +1,21 @@
 """Points from the Wash/Wait On calendars. They go in the Wash/Waiton column on the Points page."""
 CATEGORY = "wash_waiton"
 
-# w = wash_spots, c = wash_calendars, f = wash_days_off
+# w = wash_spots, c = wash_calendars, f = wash_days_off, l = wash_little_marks
 JOIN = """wash_spots w JOIN wash_calendars c ON c.id = w.calendar_id
     LEFT JOIN wash_days_off f ON f.calendar_id = w.calendar_id AND f.day = w.day"""
-POINTS = """CASE WHEN f.day IS NOT NULL THEN 0 WHEN w.status = 'done' THEN c.points_done
-    WHEN w.status = 'solo' THEN c.points_solo WHEN w.status = 'missed' THEN c.points_missed ELSE 0 END"""
+LITTLE_JOIN = f"{JOIN} JOIN wash_little_marks l ON l.spot_id = w.id"
+
+
+def points_for(status):
+    return f"""CASE WHEN f.day IS NOT NULL THEN 0 WHEN {status} = 'done' THEN c.points_done
+        WHEN {status} = 'solo' THEN c.points_solo WHEN {status} = 'missed' THEN c.points_missed ELSE 0 END"""
+
+
+POINTS, LITTLE_POINTS = points_for("w.status"), points_for("l.status")
 
 # Everything here that belongs to a brother.
-OWNED = ("wash_spots", "wash_meal_plan", "wash_week_excusals", "wash_adjustments")
+OWNED = ("wash_spots", "wash_little_marks", "wash_meal_plan", "wash_week_excusals", "wash_adjustments")
 
 
 def wash_points(conn):
@@ -17,6 +24,8 @@ def wash_points(conn):
         f"""
         SELECT brother_id, term, sum(points)::int AS points FROM (
             SELECT w.brother_id, c.term, {POINTS} AS points FROM {JOIN}
+            UNION ALL
+            SELECT l.brother_id, c.term, {LITTLE_POINTS} FROM {LITTLE_JOIN}
             UNION ALL
             SELECT a.brother_id, c.term, a.points
             FROM wash_adjustments a JOIN wash_calendars c ON c.id = a.calendar_id
@@ -40,6 +49,9 @@ def read_wash(conn):
 def restore_wash(conn, before, moved):
     """Put it back under the new ids. moved maps each brother's old id to their new one."""
     saved, accounts, bigs = before
+    # A new member's mark goes with their big's spot, so it needs both of them.
+    kept = {s["id"] for s in saved["wash_spots"] if s["brother_id"] in moved}
+    saved["wash_little_marks"] = [m for m in saved["wash_little_marks"] if m["spot_id"] in kept]
     with conn.cursor() as cur:
         for table, rows in saved.items():
             rows = [{**r, "brother_id": moved[r["brother_id"]]} for r in rows if r["brother_id"] in moved]

@@ -15,7 +15,7 @@ from auth import get_current_user, require_admin
 from database import get_db
 from points import GONE, TERM_LABELS, brother_names, insert, log
 from points_import import normalize
-from wash_points import CATEGORY, JOIN, POINTS
+from wash_points import CATEGORY, JOIN, LITTLE_JOIN, LITTLE_POINTS, POINTS
 
 router = APIRouter(prefix="/api/wash")
 
@@ -46,10 +46,15 @@ class ClaimIn(BaseModel):
     solo: bool = False
 
 
-class MarkIn(BaseModel):
-    ids: list[int] = Field(min_length=1, max_length=1000)
+class Mark(BaseModel):
+    spot_id: int
+    brother_id: int  # Whoever is on the spot, or a new member who is there with them.
     # "approve" goes with what each person said: done, or done solo.
     status: Literal["approve", "planned", "done", "solo", "missed", "excused"]
+
+
+class MarksIn(BaseModel):
+    marks: list[Mark] = Field(min_length=1, max_length=1000)
 
 
 class BrotherIn(BaseModel):
@@ -149,6 +154,28 @@ def check_brothers(conn, ids):
         raise bad(f"New members do wash and wait on with their big: {', '.join(n['last_name'] for n in new)}.")
 
 
+def has_little(conn, spot, brother_id):
+    """Whether this new member goes along with whoever is on the spot."""
+    return conn.execute("SELECT 1 FROM brothers WHERE id = %s AND new_member AND big_id = %s",
+                        (brother_id, spot["brother_id"])).fetchone() is not None
+
+
+def mark_little(conn, spot, brother_id, status):
+    if status == "planned":
+        conn.execute("DELETE FROM wash_little_marks WHERE spot_id = %s AND brother_id = %s", (spot["id"], brother_id))
+    else:
+        conn.execute(
+            """INSERT INTO wash_little_marks (spot_id, brother_id, status) VALUES (%s, %s, %s)
+               ON CONFLICT (spot_id, brother_id) DO UPDATE SET status = EXCLUDED.status""",
+            (spot["id"], brother_id, status))
+
+
+def little_status(conn, spot, brother_id):
+    row = conn.execute("SELECT status FROM wash_little_marks WHERE spot_id = %s AND brother_id = %s",
+                       (spot["id"], brother_id)).fetchone()
+    return row["status"] if row else "planned"
+
+
 def describe(spot):
     return f"{spot['meal']} {JOB_LABELS[spot['job']]} {short(spot['day'])}"
 
@@ -240,6 +267,8 @@ def get_wash(calendar: int | None = None, user=Depends(get_current_user)):
             spots=rows(f"""SELECT w.id, w.day, w.meal, w.job, w.seat, w.brother_id, w.status, w.claimed_solo,
                            w.autofilled, w.self_signed, {POINTS} AS points
                            FROM {JOIN} WHERE w.calendar_id = %s ORDER BY w.day, w.meal DESC, w.job, w.seat"""),
+            little_marks=rows(f"""SELECT l.spot_id, l.brother_id, l.status, {LITTLE_POINTS} AS points
+                                  FROM {LITTLE_JOIN} WHERE w.calendar_id = %s"""),
             meal_plan=[r["brother_id"] for r in rows("SELECT brother_id FROM wash_meal_plan WHERE calendar_id = %s")],
             week_excusals=rows("SELECT week, brother_id FROM wash_week_excusals WHERE calendar_id = %s"),
             days_off=[r["day"] for r in rows("SELECT day FROM wash_days_off WHERE calendar_id = %s")],
@@ -297,43 +326,59 @@ def claim_spot(ident: int, data: ClaimIn, user=Depends(get_current_user)):
     """Say you did it. It doesn't count for points until an admin approves."""
     with get_db() as conn:
         spot = get_spot(conn, ident)
-        if spot["brother_id"] != my_brother(conn, user):
+        me = my_brother(conn, user)
+        is_little = has_little(conn, spot, me)
+        if spot["brother_id"] != me and not is_little:
             raise bad("You can only mark your own.", 403)
-        if spot["status"] not in ("planned", "claimed"):
+        status = little_status(conn, spot, me) if is_little else spot["status"]
+        if status not in ("planned", "claimed"):
             raise bad("An admin already marked this one.")
         if spot["day"] > today(conn):
             raise bad("You can mark this once the day comes.")
-        conn.execute("UPDATE wash_spots SET status = %s, claimed_solo = %s WHERE id = %s",
-                     ("claimed" if data.done else "planned", data.done and data.solo, ident))
+        status = "claimed" if data.done else "planned"
+        if is_little:
+            mark_little(conn, spot, me, status)
+        else:
+            conn.execute("UPDATE wash_spots SET status = %s, claimed_solo = %s WHERE id = %s",
+                         (status, data.done and data.solo, ident))
     return {"id": ident}
 
 
 # ---------- Admins ----------
 
 @router.put("/spots/status")
-def mark_spots(data: MarkIn, user=Depends(require_admin)):
+def mark_spots(data: MarksIn, user=Depends(require_admin)):
+    """Mark brothers, and the new members with them, each with how it went for them."""
+    ids = list({m.spot_id for m in data.marks})
     with get_db() as conn:
         # Always in the same order, so two admins at once can't get stuck waiting for each other.
         for row in conn.execute("SELECT DISTINCT calendar_id FROM wash_spots WHERE id = ANY(%s) ORDER BY 1",
-                                (data.ids,)).fetchall():
+                                (ids,)).fetchall():
             open_calendar(conn, row["calendar_id"])
         now = today(conn)
-        spots = conn.execute(
-            """SELECT w.*, b.last_name FROM wash_spots w JOIN brothers b ON b.id = w.brother_id
-               WHERE w.id = ANY(%s) ORDER BY w.id""", (data.ids,)).fetchall()
-        if len(spots) != len(set(data.ids)):
+        spots = {s["id"]: s for s in conn.execute("SELECT * FROM wash_spots WHERE id = ANY(%s)", (ids,)).fetchall()}
+        if len(spots) != len(ids):
             raise bad(GONE, 404)
+        names = brother_names(conn, [m.brother_id for m in data.marks])
         saved = 0
-        for spot in spots:
-            status = data.status
+        for mark in data.marks:
+            spot, status = spots[mark.spot_id], mark.status
+            is_little = mark.brother_id != spot["brother_id"]
+            before = little_status(conn, spot, mark.brother_id) if is_little else spot["status"]
+            if is_little and before == "planned" and not has_little(conn, spot, mark.brother_id):
+                raise bad(f"{names[mark.brother_id]} isn't on that job. Refresh the page.")
             if status == "approve":
-                if spot["status"] != "claimed":
+                if before != "claimed":
                     continue  # Another admin already decided, or they took it back.
-                status = "solo" if spot["claimed_solo"] else "done"
+                status = "solo" if spot["claimed_solo"] and not is_little else "done"
             if status in ("done", "solo", "missed") and spot["day"] > now:
                 raise bad(f"{short(spot['day'])} hasn't happened yet.")
-            conn.execute("UPDATE wash_spots SET status = %s, claimed_solo = FALSE WHERE id = %s", (status, spot["id"]))
-            log(conn, user, f"Wash/Wait On: {spot['last_name']}, {describe(spot)}: {STATUS_LABELS[status]}")
+            if is_little:
+                mark_little(conn, spot, mark.brother_id, status)
+            else:
+                conn.execute("UPDATE wash_spots SET status = %s, claimed_solo = FALSE WHERE id = %s",
+                             (status, spot["id"]))
+            log(conn, user, f"Wash/Wait On: {names[mark.brother_id]}, {describe(spot)}: {STATUS_LABELS[status]}")
             saved += 1
     return {"saved": saved}
 
