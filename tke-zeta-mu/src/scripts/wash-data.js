@@ -8,15 +8,15 @@ export const MEALS = [["lunch", "Lunch"], ["dinner", "Dinner"]];
 export const JOBS = [["waiton", "Wait On"], ["wash", "Wash"]];
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-// Same colors as the old spreadsheet, plus yellow for jobs that need approval.
+// Softer versions of the old spreadsheet's colors, plus yellow for jobs that need approval.
 export const STATUS = {
-  planned: ["Signed up", "bg-zinc-800 border-zinc-600 text-zinc-100"],
-  autofilled: ["Autofilled", "bg-orange-500 border-orange-400 text-black"],
-  claimed: ["Needs approval", "bg-yellow-300 border-yellow-200 text-black"],
-  done: ["Done", "bg-green-700 border-green-500 text-white"],
-  solo: ["Solo", "bg-blue-700 border-blue-500 text-white"],
-  missed: ["Missed", "bg-red-700 border-red-500 text-white"],
-  excused: ["Excused", "bg-purple-700 border-purple-500 text-white"],
+  planned: ["Signed up", "bg-zinc-700/60 border-zinc-600 text-zinc-100"],
+  autofilled: ["Autofilled", "bg-orange-500/20 border-orange-500/60 text-orange-200"],
+  claimed: ["Needs approval", "bg-yellow-500/20 border-yellow-500/60 text-yellow-200"],
+  done: ["Done", "bg-green-500/20 border-green-500/60 text-green-200"],
+  solo: ["Solo", "bg-blue-500/25 border-blue-400/60 text-blue-200"],
+  missed: ["Missed", "bg-red-500/25 border-red-500/60 text-red-200"],
+  excused: ["Excused", "bg-purple-500/25 border-purple-400/60 text-purple-200"],
 };
 
 /* ---------- Dates, kept as "2026-12-14" text ---------- */

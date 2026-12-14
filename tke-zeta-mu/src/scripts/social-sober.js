@@ -7,8 +7,7 @@ import { EVENT, EVENT_LABEL, monthBar, monthGrid } from "./month.js";
 import eboard from "../data/eboard.json";
 
 const ROLES = [["officer", "Officers", "officers"], ["risk", "Risk managers", "risks"], ["brother", "Sober brothers", "brothers"]];
-const COLORS = { Party: "border-red-500/60 bg-red-950/50", Social: "border-blue-500/50 bg-blue-950/40", Semi: "border-purple-500/50 bg-purple-950/40",
-  "Bros Only": "border-emerald-500/50 bg-emerald-950/40", "Off Night": "border-zinc-600 bg-zinc-800/70" };
+const COLORS = { Party: "border-l-red-500!", Social: "border-l-sky-400!", Semi: "border-l-purple-400!", "Bros Only": "border-l-emerald-500!", "Off Night": "border-l-zinc-400!" };
 let month = ""; // "2026-12"
 let roles = null; // the exec board and risk managers while they're being changed: { brother id: role }
 
@@ -37,18 +36,18 @@ function namesHtml(d) {
     const left = d[count] - on.length;
     if (!d[count]) return "";
     const names = on.map((s) => (s.brother_id === state.sober.me ? `<b class="text-white underline">${nameOf(s.brother_id)}</b>` : nameOf(s.brother_id)));
-    if (left && !isPast(d)) names.push(`<span class="font-semibold text-amber-300">${left} open</span>`);
+    if (left && !isPast(d)) names.push(`<span class="text-zinc-400">${left} open</span>`);
     return names.length ? `<span class="mt-1 block"><span class="${EVENT_LABEL}">${label}</span>${names.join(", ")}</span>` : "";
   }).join("");
 }
 
 const eventHtml = (d) => button(`<span class="block font-bold text-white">${title(d)}</span>${namesHtml(d)}`, "sober-night",
-  `${EVENT} hover:border-white ${COLORS[d.type]} ${d.spots.some((s) => s.brother_id === state.sober.me) ? "ring-2 ring-white" : ""}`, `data-id="${d.id}"`);
+  `${EVENT} hover:bg-zinc-700 ${COLORS[d.type]} ${d.spots.some((s) => s.brother_id === state.sober.me) ? "ring-2 ring-white" : ""}`, `data-id="${d.id}"`);
 
 function monthHtml() {
   const { dates, today, can_edit } = state.sober;
   return monthGrid({ month, today, empty: "No dates this month.", phoneDays: [...new Set(dates.map((d) => d.held_on).filter((d) => d.startsWith(month)))],
-    corner: (date) => (can_edit ? button("+", "sober-add", "rounded px-1.5 text-sm text-zinc-500 hover:bg-zinc-800 hover:text-white", `data-day="${date}" aria-label="Add a date on ${day(date)}"`) : ""),
+    corner: (date) => (can_edit ? button("+", "sober-add", "rounded-md px-1.5 text-sm text-zinc-500 hover:bg-zinc-800 hover:text-white max-md:min-h-11 max-md:min-w-11 max-md:border max-md:border-zinc-700 max-md:text-lg max-md:text-zinc-300", `data-day="${date}" aria-label="Add a date on ${day(date)}"`) : ""),
     body: (date) => dates.filter((d) => d.held_on === date).map(eventHtml).join("") });
 }
 
@@ -72,7 +71,7 @@ export function soberHtml() {
   return `${mineHtml()}
     ${can_edit && !ready ? `<div class="${CARD} mb-6 flex flex-wrap items-center gap-3 border-amber-500/50! text-sm"><p class="grow">Pick your exec board and risk managers first, so they can be put on dates at random.</p>${button("Set them up", "sober-people", PRIMARY)}</div>` : ""}
     <div class="mb-4 flex flex-wrap items-center gap-2">
-      ${monthBar({ month, today, action: "sober-month" })}
+      <div class="flex items-center gap-2 max-md:w-full">${monthBar({ month, today, action: "sober-month" })}</div>
       ${can_edit ? `<div class="flex flex-wrap gap-2 md:ml-auto">${button("+ Add date", "sober-add", PRIMARY)}${button("Exec & risks", "sober-people", PLAIN)}${button("Paste from sheet", "sober-paste", PLAIN)}</div>` : ""}</div>
     ${monthHtml()}${neededHtml()}`;
 }

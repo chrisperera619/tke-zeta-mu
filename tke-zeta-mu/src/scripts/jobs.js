@@ -1,18 +1,20 @@
 // The House Jobs page: each house's calendar of jobs, taking open ones, saying they're done, and approving.
-import { LINK, SMALL, dialog, openDialog, plural, runPage, tabsEl, values, view } from "./page.js";
+import { LINK, SMALL as SMALL_BUTTON, dialog, openDialog, plural, runPage, tabsEl, values, view } from "./page.js";
 import { CARD, INPUT, PRIMARY, adminLink, button, choice, esc, options, request, showMessage, tabButton } from "./ui.js";
 import {
   STATUS, WEEKDAYS, addDays, isAway, isOff, littles, look, nameOf, notMarked, onSpot, people, person, shortDay,
   setMonth, setWeek, spotById, state, toApprove, weekday,
 } from "./wash-data.js";
-import { EVENT, addMonths, termCalendar, weekBar } from "./month.js";
+import { CORNER, EMPTY, EVENT, TAKEN, TAP, addMonths, openSpot, termCalendar, weekBar } from "./month.js";
 import { change, here, houseLabel, jobById, refresh, send, setDraw, spotAt, spotName } from "./jobs-data.js";
 import { requests, switching } from "./switches.js";
 import { pointsHtml, setupActions, setupChanges, setupForms, setupHtml } from "./jobs-setup.js";
 
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
-const NAME = "align-top rounded px-1 py-0.5 text-left";
-const HOUSE_COLORS = { big_house: "border-red-500/60 bg-red-950/50", small_house: "border-blue-500/50 bg-blue-950/40", out_of_house: "border-emerald-500/50 bg-emerald-950/40" };
+// On a phone the job is on the left and its person is a big button on the right.
+const NAME = `rounded-md text-left ${TAP} max-md:w-1/2 max-md:shrink-0 max-md:px-3 max-md:py-2.5 md:mt-0.5 md:block md:w-full md:px-2 md:py-0.5`;
+const SMALL = `${SMALL_BUTTON} ${TAP}`;
+const HOUSE_COLORS = { big_house: "border-l-red-500!", small_house: "border-l-sky-400!", out_of_house: "border-l-emerald-500!" };
 // Most jobs are handed out, so "Signed up" would be wrong here.
 const label = (s) => (s.status === "planned" && !isOff(s.day) ? "Not marked" : look(s)[0]);
 const badge = (s) => `<span class="rounded border px-2 py-0.5 text-xs font-semibold ${look(s)[1]}">${label(s)}</span>`;
@@ -78,15 +80,15 @@ function nameHtml(job, day) {
     const text = `${nameOf(s.brother_id)}${pair ? ` <span class="font-normal">with ${pair}</span>` : ""}${switches.noteHtml(s)}`;
     // Names that haven't been marked are plain, like on Sober Duty. Marked ones get their status color.
     const plain = s.status === "planned" && !isOff(day);
-    const style = `${NAME} font-semibold ${plain ? `text-white ${can_edit ? "hover:bg-zinc-700" : ""}` : `border ${look(s)[1]}`}${s.brother_id === me ? " font-bold underline" : ""}`;
+    const style = `${NAME} font-semibold ${plain ? `${TAKEN} ${can_edit ? "hover:bg-zinc-600" : ""}` : `border ${look(s)[1]}`}${s.brother_id === me ? " font-bold underline" : ""}`;
     const title = `title="${where}. ${[s, ...others].map((p) => `${nameOf(p.brother_id)}: ${label(p)}`).join(". ")}"`;
     return can_edit ? button(text, "edit-spot", style, `${at} ${title}`) : switches.askButton(s, text, style, title) || `<span class="${style}" ${title}>${text}</span>`;
   }
-  if (calendar.closed || isOff(day)) return `<span class="${NAME} text-zinc-500">Empty</span>`;
-  const open = `${NAME} font-semibold ${day < today ? "text-zinc-400" : "text-amber-300"} hover:bg-zinc-700 hover:text-white`;
+  if (calendar.closed || isOff(day)) return `<span class="${NAME} ${EMPTY}">Empty</span>`;
+  const open = `${NAME} ${openSpot(day < today)}`;
   if (can_edit) return button("+ Add", "edit-spot", open, `${at} aria-label="Put someone on ${where}"`);
   return roster.includes(me) && !state.data.view_only && !isAway(me) && day >= today ? button("+ Take it", "sign-up", open, `${at} aria-label="Take ${where}"`)
-    : `<span class="${NAME} ${day < today ? "text-zinc-500" : "text-amber-300"}">${day < today ? "Empty" : "Open"}</span>`;
+    : `<span class="${NAME} ${day < today ? EMPTY : "text-zinc-400"}">${day < today ? "Empty" : "Open"}</span>`;
 }
 
 const inTerm = (day) => day >= state.data.calendar.starts_on && day <= state.data.calendar.ends_on;
@@ -97,7 +99,7 @@ const jobsOn = (day) => state.data.jobs.filter((job) => runs(job, day) || spotAt
 function dayOffHtml(day) {
   const { calendar, can_edit } = state.data;
   const off = isOff(day);
-  if (can_edit && jobsOn(day).length && !calendar.closed) return button(off ? "Day off (undo)" : "Make day off", "day-off", `rounded px-1 text-[11px] ${off ? "text-purple-300" : "text-zinc-500"} hover:bg-zinc-800 hover:text-white`, `data-day="${day}"`);
+  if (can_edit && jobsOn(day).length && !calendar.closed) return button(off ? "Day off (undo)" : "Make day off", "day-off", `${CORNER} ${off ? "text-purple-300" : "text-zinc-500 max-md:text-zinc-300"}`, `data-day="${day}"`);
   return off ? '<span class="text-[11px] text-purple-300">Day off</span>' : "";
 }
 
@@ -108,8 +110,8 @@ function dayHtml(day) {
   const spots = list.map((job) => spotAt(job.id, day)).filter(Boolean);
   const open = list.length - spots.length;
   const mine = spots.some((s) => onSpot(s).some((p) => p.brother_id === me));
-  return `<div class="${EVENT} ${HOUSE_COLORS[house]} ${mine ? "ring-2 ring-white" : ""}"><p class="font-bold text-white">${plural(list.length, "job")}${open && day >= today && !isOff(day) && !calendar.closed ? ` <span class="font-semibold text-amber-300">${open} open</span>` : ""}</p>
-    <ul class="mt-1 space-y-1">${list.map((job) => `<li title="${esc(job.description)}"><span class="text-zinc-400">${esc(job.name)}</span> ${nameHtml(job, day)}</li>`).join("")}</ul></div>`;
+  return `<div class="${EVENT} ${HOUSE_COLORS[house]} ${mine ? "ring-2 ring-white" : ""}"><p class="font-bold text-white max-md:text-base">${plural(list.length, "job")}${open && day >= today && !isOff(day) && !calendar.closed ? ` <span class="ml-1 font-normal text-zinc-400">${open} open</span>` : ""}</p>
+    <ul class="mt-1.5 space-y-1.5">${list.map((job) => `<li title="${esc(job.description)}" class="max-md:flex max-md:items-center max-md:justify-between max-md:gap-3"><span class="text-zinc-400 max-md:text-zinc-300">${esc(job.name)}</span> ${nameHtml(job, day)}</li>`).join("")}</ul></div>`;
 }
 
 function calendarHtml() {

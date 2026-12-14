@@ -20,7 +20,7 @@ export function switching({ send, change, label, allowed }) {
 
   return {
     /** The person's name as a button, if it's one this member can ask for. */
-    askButton: (s, text, style, title) => (canAsk(s) ? button(text, asked(s) ? "unask" : "ask", `${style} cursor-pointer hover:bg-zinc-700`,
+    askButton: (s, text, style, title) => (canAsk(s) ? button(text, asked(s) ? "unask" : "ask", `${style} cursor-pointer hover:bg-zinc-600`,
       `data-id="${s.id}" ${title.replace(/"$/, asked(s) ? '. Click to cancel your request"' : '. Click to ask for this one"')}`) : ""),
 
     /** A small line under the name when somebody wants the job. */
