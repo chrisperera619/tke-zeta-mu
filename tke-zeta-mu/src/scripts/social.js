@@ -3,12 +3,13 @@ import { button, choice, esc, field, request, showMessage, tabButton } from "./u
 import { LINK, day, dialog, dialogForm, openDialog, photo, photoField, plural, readNames, readPhoto, runPage, tabsEl, textArea, time, values, view } from "./page.js";
 import { CARD, EYEBROW, INPUT, PLAIN, PRIMARY, SIDES, SMALL, toggle } from "./social-style.js";
 import { paymentActions, paymentChanges, paymentForms, paymentsHtml, searchPayments } from "./social-payments.js";
+import { loadSober, soberActions, soberChanges, soberForms, soberHtml } from "./social-sober.js";
 import { clockRange, setupActions, setupChanges, setupForms, setupTabs, unsavedShifts } from "./social-setup.js";
 
 const API = "/api/social";
 export const send = (method, path, body) => request(method, API + path, body);
 
-export const state = { data: null, setup: null, payments: null, tab: "parties", party: null, guests: [] };
+export const state = { data: null, setup: null, payments: null, sober: null, tab: "parties", party: null, guests: [] };
 let search = "";
 let door = false;
 let pasted = null; // names waiting for guy or girl: { names: [{name, gender, about...}], groupId }
@@ -18,8 +19,9 @@ const isFuture = (p) => !p.past;
 
 export async function refresh() {
   state.data = await send("GET", "");
-  if (state.data.is_staff && !["parties", "groups", "payments"].includes(state.tab)) state.setup = await send("GET", "/setup");
+  if (state.data.is_staff && !["parties", "groups", "payments", "sober"].includes(state.tab)) state.setup = await send("GET", "/setup");
   if (state.tab === "payments") state.payments = await send("GET", "/payments");
+  if (state.tab === "sober") await loadSober();
   if (state.party) await loadGuests();
 }
 
@@ -258,13 +260,13 @@ const groupsHtml = () => `<p class="text-sm text-zinc-400 mb-4">Save people you 
 
 export function render() {
   const { data } = state;
-  const tabs = [["parties", "Events"], ["payments", "Payments"], ...(data.can_add ? [["groups", "Your Groups"]] : []), ...setupTabs(data)];
+  const tabs = [["parties", "Events"], ["sober", "Sober Duty"], ["payments", "Payments"], ...(data.can_add ? [["groups", "Your Groups"]] : []), ...setupTabs(data)];
   if (!tabs.some(([key]) => key === state.tab)) state.tab = "parties";
   tabsEl.innerHTML = tabs.map(([key, label]) => tabButton(key, label, key === state.tab)).join("");
   // The address remembers the party, so reloading at the door comes back to it.
   history.replaceState(null, "", state.party ? `#party-${state.party.id}${door ? "-door" : ""}` : location.pathname);
   if (state.party) view.innerHTML = partyHtml();
-  else view.innerHTML = { parties: homeHtml, groups: groupsHtml, payments: paymentsHtml, ...Object.fromEntries(setupTabs(data).map(([key, , html]) => [key, html])) }[state.tab]();
+  else view.innerHTML = { parties: homeHtml, groups: groupsHtml, payments: paymentsHtml, sober: soberHtml, ...Object.fromEntries(setupTabs(data).map(([key, , html]) => [key, html])) }[state.tab]();
 }
 
 async function openTab(tab) {
@@ -286,6 +288,7 @@ runPage({
   actions: {
     ...setupActions,
     ...paymentActions,
+    ...soberActions,
     async "open-party"(id) {
       state.party = { id };
       search = "";
@@ -336,6 +339,7 @@ runPage({
   changes: {
     ...setupChanges,
     ...paymentChanges,
+    ...soberChanges,
     "open-list": (el) => setFlag(Number(el.dataset.party), "open", el.checked, el.checked ? "The list is open." : "The list is closed."),
     door(el) {
       if (state.party.is_open) {
@@ -349,6 +353,7 @@ runPage({
   forms: {
     ...setupForms,
     ...paymentForms,
+    ...soberForms,
     party: (form) => change(() => saveParty(form), "Event saved."),
     "add-guest": (form, submitter) => {
       const name = form.elements.namedItem("name").value.trim();

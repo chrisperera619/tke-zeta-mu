@@ -1,4 +1,6 @@
 """Points from the Wash/Wait On calendars. They go in the Wash/Waiton column on the Points page."""
+from sober_tables import clear_away_sober
+
 CATEGORY = "wash_waiton"
 TODAY = "(now() AT TIME ZONE 'America/New_York')::date"
 
@@ -13,9 +15,10 @@ POINTS = """CASE WHEN f.day IS NOT NULL THEN 0 WHEN w.status = 'done' THEN c.poi
 LITTLE_POINTS = """CASE WHEN f.day IS NOT NULL THEN 0 WHEN l.status = 'done' THEN c.points_done
     WHEN l.status = 'solo' THEN c.points_solo ELSE 0 END"""
 
-# Everything on the Wash/Wait On and Jobs tabs that belongs to a brother.
+# Everything on the Wash/Wait On, Jobs and Sober Duty tabs that belongs to a brother.
 OWNED = ("wash_spots", "wash_little_marks", "wash_meal_plan", "wash_week_excusals", "wash_adjustments",
-         "house_spots", "house_little_marks", "house_roster", "house_adjustments")
+         "house_spots", "house_little_marks", "house_roster", "house_adjustments",
+         "sober_spots", "sober_roles")
 
 
 def wash_points(conn):
@@ -39,8 +42,9 @@ def wash_terms(conn):
 
 
 def clear_away_spots(conn):
-    """Open up the coming wash/wait on and house jobs of anyone away on IQP that term. Past ones stay."""
-    return sum(len(conn.execute(
+    """Open up the coming jobs and sober duties of anyone away on IQP that term. Past ones stay."""
+    today = conn.execute(f"SELECT {TODAY} AS today").fetchone()["today"]
+    return clear_away_sober(conn, today) + sum(len(conn.execute(
         f"""
         DELETE FROM {tab}_spots w USING {tab}_calendars c, brothers b
         WHERE c.id = w.calendar_id AND b.id = w.brother_id AND b.iqp_term = c.term

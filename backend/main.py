@@ -15,6 +15,7 @@ from photos import router as photos_router
 from points import log, router as points_router
 from rush import router as rush_router
 from rush_live import router as rush_live_router
+from sober import router as sober_router
 from social import router as social_router
 from social_payments import router as social_payments_router
 from social_setup import router as social_setup_router
@@ -169,6 +170,7 @@ app.include_router(rush_router)
 app.include_router(social_payments_router)
 app.include_router(social_setup_router)
 app.include_router(social_router)
+app.include_router(sober_router)
 app.include_router(wash_router)
 app.include_router(wash_setup_router)
 app.include_router(house_router)
