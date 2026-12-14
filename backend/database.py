@@ -2,6 +2,7 @@ import os
 import psycopg
 from psycopg.rows import dict_row
 
+from house_tables import create_house_tables
 from rush_social_tables import create_tables
 from wash_tables import create_wash_tables
 
@@ -195,4 +196,5 @@ def init_db():
                     DEFAULT_ROOMS)
             create_tables(cur)
             create_wash_tables(cur)
+            create_house_tables(cur)
         conn.commit()

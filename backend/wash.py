@@ -146,7 +146,7 @@ def add_to_job(conn, calendar, spot, brother_id, **extra):
     return True
 
 
-def check_brothers(conn, ids, calendar):
+def check_brothers(conn, ids, calendar, jobs="wash and wait on"):
     """New members only do jobs with their big, and people on IQP are away, so neither can be put on one."""
     away = conn.execute("SELECT last_name FROM brothers WHERE id = ANY(%s) AND iqp_term = %s ORDER BY 1",
                         (list(ids), calendar["term"])).fetchall()
@@ -155,7 +155,7 @@ def check_brothers(conn, ids, calendar):
     new = conn.execute("SELECT last_name FROM brothers WHERE id = ANY(%s) AND new_member ORDER BY 1",
                        (list(ids),)).fetchall()
     if new:
-        raise bad(f"New members do wash and wait on with their big: {', '.join(n['last_name'] for n in new)}.")
+        raise bad(f"New members do {jobs} with their big: {', '.join(n['last_name'] for n in new)}.")
 
 
 def has_little(conn, spot, brother_id):

@@ -7,16 +7,15 @@ JOIN = """wash_spots w JOIN wash_calendars c ON c.id = w.calendar_id
     LEFT JOIN wash_days_off f ON f.calendar_id = w.calendar_id AND f.day = w.day"""
 LITTLE_JOIN = f"{JOIN} JOIN wash_little_marks l ON l.spot_id = w.id"
 
+POINTS = """CASE WHEN f.day IS NOT NULL THEN 0 WHEN w.status = 'done' THEN c.points_done
+    WHEN w.status = 'solo' THEN c.points_solo WHEN w.status = 'missed' THEN c.points_missed ELSE 0 END"""
+# New members only ever gain points. Missing it counts against their big.
+LITTLE_POINTS = """CASE WHEN f.day IS NOT NULL THEN 0 WHEN l.status = 'done' THEN c.points_done
+    WHEN l.status = 'solo' THEN c.points_solo ELSE 0 END"""
 
-def points_for(status):
-    return f"""CASE WHEN f.day IS NOT NULL THEN 0 WHEN {status} = 'done' THEN c.points_done
-        WHEN {status} = 'solo' THEN c.points_solo WHEN {status} = 'missed' THEN c.points_missed ELSE 0 END"""
-
-
-POINTS, LITTLE_POINTS = points_for("w.status"), points_for("l.status")
-
-# Everything here that belongs to a brother.
-OWNED = ("wash_spots", "wash_little_marks", "wash_meal_plan", "wash_week_excusals", "wash_adjustments")
+# Everything on the Wash/Wait On and Jobs tabs that belongs to a brother.
+OWNED = ("wash_spots", "wash_little_marks", "wash_meal_plan", "wash_week_excusals", "wash_adjustments",
+         "house_spots", "house_little_marks", "house_roster", "house_adjustments")
 
 
 def wash_points(conn):
@@ -40,14 +39,14 @@ def wash_terms(conn):
 
 
 def clear_away_spots(conn):
-    """Open up the coming spots of anyone away on IQP that term. Jobs they already did stay."""
-    return len(conn.execute(
+    """Open up the coming wash/wait on and house jobs of anyone away on IQP that term. Past ones stay."""
+    return sum(len(conn.execute(
         f"""
-        DELETE FROM wash_spots w USING wash_calendars c, brothers b
+        DELETE FROM {tab}_spots w USING {tab}_calendars c, brothers b
         WHERE c.id = w.calendar_id AND b.id = w.brother_id AND b.iqp_term = c.term
             AND NOT c.closed AND w.status = 'planned' AND w.day >= {TODAY}
         RETURNING w.id
-        """).fetchall())
+        """).fetchall()) for tab in ("wash", "house"))
 
 
 def read_wash(conn):
@@ -62,8 +61,9 @@ def restore_wash(conn, before, moved):
     """Put it back under the new ids. moved maps each brother's old id to their new one."""
     saved, accounts, bigs = before
     # A new member's mark goes with their big's spot, so it needs both of them.
-    kept = {s["id"] for s in saved["wash_spots"] if s["brother_id"] in moved}
-    saved["wash_little_marks"] = [m for m in saved["wash_little_marks"] if m["spot_id"] in kept]
+    for tab in ("wash", "house"):
+        kept = {s["id"] for s in saved[f"{tab}_spots"] if s["brother_id"] in moved}
+        saved[f"{tab}_little_marks"] = [m for m in saved[f"{tab}_little_marks"] if m["spot_id"] in kept]
     with conn.cursor() as cur:
         for table, rows in saved.items():
             rows = [{**r, "brother_id": moved[r["brother_id"]]} for r in rows if r["brother_id"] in moved]

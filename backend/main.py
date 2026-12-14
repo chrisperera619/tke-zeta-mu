@@ -9,6 +9,8 @@ from attendance import router as attendance_router
 from auth import ROLES, get_current_user, require_admin
 from database import get_db, init_db
 from excusals import router as excusals_router
+from house import router as house_router
+from house_setup import router as house_setup_router
 from photos import router as photos_router
 from points import log, router as points_router
 from rush import router as rush_router
@@ -169,6 +171,8 @@ app.include_router(social_setup_router)
 app.include_router(social_router)
 app.include_router(wash_router)
 app.include_router(wash_setup_router)
+app.include_router(house_router)
+app.include_router(house_setup_router)
 
 # The Astro site lives in ../tke-zeta-mu and builds to ../tke-zeta-mu/dist.
 # Override with FRONTEND_DIST if the build output is placed elsewhere.

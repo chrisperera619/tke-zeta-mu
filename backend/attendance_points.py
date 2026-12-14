@@ -1,4 +1,5 @@
 """Turns attendance into points, using the same rules as the chapter's attendance sheets."""
+from house_points import house_points, house_terms
 from points_calc import CATEGORY_KEYS, TERMS
 from wash_points import TODAY, wash_points, wash_terms
 
@@ -31,18 +32,18 @@ def attendance_points(conn):
 
 
 def earned_points(conn):
-    """Points the website works out itself, from attendance and the Wash/Wait On calendars."""
-    return {**attendance_points(conn), **wash_points(conn)}  # They never share a category.
+    """Points the website works out itself, from attendance, wash/wait on and house jobs."""
+    return {**attendance_points(conn), **wash_points(conn), **house_points(conn)}  # They never share a category.
 
 
 def linked_columns(conn):
-    """The (term, category) pairs the website works out, from an event or a Wash/Wait On calendar."""
+    """The (term, category) pairs the website works out, from an event or a job calendar."""
     rows = conn.execute(
         """
         SELECT DISTINCT s.term, r.category
         FROM attendance_sessions s JOIN attendance_rules r ON r.type = s.type
         """).fetchall()
-    found = {(r["term"], r["category"]) for r in rows} | wash_terms(conn)
+    found = {(r["term"], r["category"]) for r in rows} | wash_terms(conn) | house_terms(conn)
     return [(term, key) for term, _ in TERMS for key in CATEGORY_KEYS if (term, key) in found]
 
 

@@ -49,7 +49,7 @@ export const jobLabel = (s) => `${MEALS.find(([k]) => k === s.meal)[1]} ${JOBS.f
 export const spotLabel = (s) => `${WEEKDAYS[weekday(s.day)]} ${shortDay(s.day)}, ${jobLabel(s)}`;
 
 /** What to show for a spot. Autofilled people stay orange until they've been marked. */
-export const look = (s) => STATUS[isOff(s.day) ? "excused" : s.status === "planned" && s.autofilled ? "autofilled" : s.status];
+export const look = (s) => (s.little && s.status === "missed" && !isOff(s.day) ? ["Didn't go", STATUS.planned[1]] : STATUS[isOff(s.day) ? "excused" : s.status === "planned" && s.autofilled ? "autofilled" : s.status]);
 
 /** Everyone on a spot: whoever signed up, then the new members with them, each with their own mark. */
 export function onSpot(s) {
@@ -60,10 +60,11 @@ export function onSpot(s) {
 
 export const everyone = () => state.data.spots.flatMap(onSpot);
 
-// Jobs where anyone on them needs approval, and past ones where anyone hasn't been marked.
+// Jobs where anyone on them needs approval, and past ones that aren't marked. New members can't lose
+// points, so it's fine if they haven't been.
 export const toApprove = () => state.data.spots.filter((s) => !isOff(s.day) && onSpot(s).some((p) => p.status === "claimed"));
 export const notMarked = () => state.data.spots.filter((s) => s.day < state.data.today && !isOff(s.day)
-  && onSpot(s).some((p) => p.status === "planned") && !onSpot(s).some((p) => p.status === "claimed"));
+  && s.status === "planned" && !onSpot(s).some((p) => p.status === "claimed"));
 
 export const people = (list) => [...list].sort((a, b) => a.last_name.localeCompare(b.last_name))
   .map((b) => ({ key: b.id, label: esc(b.first_name ? `${b.last_name}, ${b.first_name}` : b.last_name) }));
@@ -83,6 +84,11 @@ export const here = (path = "") => `/calendars/${state.data.calendar.id}${path}`
 
 export async function refresh(id = state.data?.calendar?.id) {
   state.data = await send("GET", id ? `?calendar=${id}` : "");
+  pickWeek();
+}
+
+/** Stay on the same week if this term has it. Otherwise go to this week, or the closest one. */
+export function pickWeek() {
   const { calendar, today } = state.data;
   if (!calendar) return;
   const list = weeks();

@@ -34,15 +34,15 @@ function mySpotHtml(s) {
     <span class="rounded border px-2 py-0.5 text-xs font-semibold ${color}">${label}</span>${buttons}</li>`;
 }
 
-/** This week's jobs, plus any older ones that still need marking. */
+/** This week's jobs, plus any older ones that still need marking. New members don't have to mark theirs. */
 const toShow = (s) => (s.day >= state.week && s.day <= addDays(state.week, 6))
-  || (s.day < state.data.today && ["planned", "claimed"].includes(s.status) && !isOff(s.day));
+  || (s.day < state.data.today && (s.status === "claimed" || (s.status === "planned" && !s.little)) && !isOff(s.day));
 
 /** New members don't sign up. They see the jobs their big is on. */
 function withBigHtml(me, big) {
   if (!big) return `<p class="${CARD} mb-6 text-sm">New members do wash and wait on with their big. Yours isn't set yet, so ask an admin.</p>`;
   const jobs = state.data.spots.flatMap((s) => onSpot(s).filter((p) => p.little && p.brother_id === me)).filter(toShow);
-  return `<section class="${CARD} mb-6 text-sm"><p>You do wash and wait on with your big, <b class="text-zinc-100">${nameOf(big)}</b>. They sign up, you go with them, and you both get points.</p>
+  return `<section class="${CARD} mb-6 text-sm"><p>You do wash and wait on with your big, <b class="text-zinc-100">${nameOf(big)}</b>. They sign up, you go with them, and you both get points. You don't lose points if you can't make it.</p>
     ${jobs.length ? `<ul class="mt-3">${jobs.map(mySpotHtml).join("")}</ul>
       <p class="mt-2 text-xs text-zinc-400">After you do a job, mark it here. An admin has to approve it before you get the points.</p>` : '<p class="mt-2 text-zinc-400">They aren\'t on anything this week.</p>'}</section>`;
 }
@@ -148,7 +148,9 @@ function calendarHtml() {
 /* ---------- Approve ---------- */
 
 const MARKS = [["done", "Did it"], ["solo", "Did it solo"], ["missed", "Missed it"], ["excused", "Excuse"]];
-const markButtons = (p, marks = MARKS) => marks.map(([status, label]) =>
+// New members can't lose points, so there's nothing to excuse.
+const marksFor = (p, marks) => (p.little ? marks.filter(([key]) => key !== "excused").map(([key, label]) => [key, key === "missed" ? "Didn't go" : label]) : marks);
+const markButtons = (p, marks = MARKS) => marksFor(p, marks).map(([status, label]) =>
   button(label, "mark", SMALL, `data-id="${p.id}" data-person="${p.brother_id}" data-status="${status}" aria-label="${nameOf(p.brother_id)}: ${label}"`)).join("");
 const bothButton = (s) => (onSpot(s).length > 1 ? button(onSpot(s).length === 2 ? "Both did it" : "They all did it", "mark-both", PRIMARY, `data-id="${s.id}"`) : "");
 

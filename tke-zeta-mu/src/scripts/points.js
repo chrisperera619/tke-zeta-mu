@@ -368,7 +368,7 @@ function renderEnter() {
         <button class="${PRIMARY}">Add points</button>
       </form></details>
     <p class="text-sm text-zinc-400 mb-3">Each box is the total for the term. You can paste a whole column copied from a spreadsheet: click the first box and press Ctrl+V. People are in the same order as the imported sheet, with anyone added later at the end, so check the names line up before saving.</p>
-    ${linked.length ? `<p class="text-sm text-zinc-400 mb-3"><b class="text-zinc-100">${linked.join(", ")}</b> fill in by themselves this term, from attendance and the Wash/Wait On page. If you change one of those boxes, the difference is kept as a correction and later events still add to it.</p>` : ""}
+    ${linked.length ? `<p class="text-sm text-zinc-400 mb-3"><b class="text-zinc-100">${linked.join(", ")}</b> fill in by themselves this term, from attendance, Wash/Wait On and Jobs. If you change one of those boxes, the difference is kept as a correction and later events still add to it.</p>` : ""}
     <div class="${WRAP} max-h-[70vh] overflow-y-auto"><table class="${TABLE}">
       <thead class="sticky top-0 z-20"><tr><th class="${TH} sticky left-0">Brother</th>${data.categories.map((c) => `<th class="${TH}">${c.label}</th>`).join("")}</tr></thead>
       <tbody>${people.map((b) => `<tr><td class="${TD} sticky left-0 bg-zinc-950 font-medium">${esc(b.last_name)}</td>
@@ -425,7 +425,7 @@ async function setAway(select) {
   if (!saved) { select.value = b.iqp_term; return; }
   showMessage([
     to ? `${b.last_name} is away on IQP for ${to} Term.` : `${b.last_name} isn't away anymore.`,
-    cleared && `Took them off ${cleared} upcoming wash/wait on ${cleared === 1 ? "spot" : "spots"}.`,
+    cleared && `Took them off ${cleared} upcoming ${cleared === 1 ? "job" : "jobs"}.`,
     to && !b.iqp_weeks && "To give them IQP points, press Edit and fill in the weeks gone.",
   ].filter(Boolean).join(" "));
   view.querySelector(`[data-away="${b.id}"]`)?.focus();
@@ -435,7 +435,7 @@ function renderBrothers() {
   const people = [...data.brothers].sort(byName);
   view.innerHTML = `
     <div class="mb-4 flex flex-wrap items-center gap-4">${button("Add brother", "edit-brother", PRIMARY)}
-      <p class="max-w-2xl text-sm text-zinc-400">Pick a term under Away on IQP and they're left off attendance, work parties and wash/wait on for that term. Pick Not away to bring them back.</p></div>
+      <p class="max-w-2xl text-sm text-zinc-400">Pick a term under Away on IQP and they're left off attendance, work parties, wash/wait on and house jobs for that term. Pick Not away to bring them back.</p></div>
     ${people.length ? `<div class="${WRAP}"><table class="${TABLE}">
       <thead><tr>${["Last name", "First name", "School year", "Rush class", "Living", "Away on IQP", "FBP's", ""].map((h) => `<th class="${TH}">${h || '<span class="sr-only">Edit</span>'}</th>`).join("")}</tr></thead>
       <tbody>${people.map((b) => `<tr><td class="${TD} font-medium">${esc(b.last_name)}</td><td class="${TD}">${esc(b.first_name)}</td>

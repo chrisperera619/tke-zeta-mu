@@ -404,7 +404,7 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
                 to_store[(b["id"], term, category)] = typed_now.get((old, term, category), 0)
         if linked:
             warnings.append(
-                "Attendance and wash/wait on points come from the website, so the sheet's numbers for "
+                "Attendance, wash/wait on and house job points come from the website, so the sheet's numbers for "
                 "those were skipped in the terms the website has them for.")
 
         mismatches = [

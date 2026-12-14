@@ -48,7 +48,7 @@ function bigsHtml() {
   const list = people(brothers.filter((b) => !b.new_member)).map((b) => (isAway(b.key) ? { ...b, label: `${b.label} (away on IQP)` } : b));
   const news = people(brothers.filter((b) => b.new_member));
   return `<section class="${CARD} mb-6 text-sm"><h2 class="mb-1 text-lg font-bold">New members and their bigs (${news.length})</h2>
-    <p class="mb-3 text-zinc-400">New members do every job their big is on. They don't sign up, but they get points like their big once you approve them. ${news.length ? "" : "To add some, tick New member for them on the Points page."}</p>
+    <p class="mb-3 text-zinc-400">New members do every job their big is on. They don't sign up. They get points once you approve them, and don't lose any if they don't go. ${news.length ? "" : "To add some, tick New member for them on the Points page."}</p>
     ${news.length ? `<ul class="mb-4 grid gap-2 sm:grid-cols-2">${news.map((b) => `<li class="flex items-center gap-2"><span class="w-32 truncate">${b.label}</span>
       <select data-change="big" data-person="${b.key}" aria-label="Big for ${b.label}" class="${INPUT} min-w-0 grow py-1!">${options([{ key: "", label: "No big set" }, ...list], person(b.key).big_id ?? "")}</select></li>`).join("")}</ul>
     <details><summary class="cursor-pointer font-semibold">Paste them from the sheet instead</summary>
