@@ -1,14 +1,18 @@
-// The Wash/Wait On page: the weekly calendar, signing up, approving and autofill.
+// The Wash/Wait On page: the calendar, signing up, approving and autofill.
 import { LINK, SMALL, dialog, dialogForm, openDialog, plural, runPage, tabsEl, values, view } from "./page.js";
 import { CARD, INPUT, PLAIN, PRIMARY, button, choice, esc, options, showMessage, tabButton } from "./ui.js";
 import {
   JOBS, MEALS, STATUS, WEEKDAYS, addDays, change, here, isAway, isOff, jobLabel, look, nameOf, notMarked, onSpot, people, person,
-  refresh, send, setDraw, shortDay, spotById, spotLabel, spotsText, state, stillNeed, toApprove, weekday, weeks,
+  refresh, send, setDraw, setMonth, setWeek, shortDay, spotById, spotLabel, spotsText, state, stillNeed, toApprove, weekday,
 } from "./wash-data.js";
+import { EVENT, EVENT_LABEL, termCalendar, weekBar } from "./month.js";
 import { pointsHtml, setupActions, setupChanges, setupForms, setupHtml } from "./wash-setup.js";
 
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
-const CHIP = "block w-full truncate rounded border px-1.5 py-1 text-left text-xs font-semibold group-data-pairs/week:h-11";
+// Names that haven't been marked are plain, like on Sober Duty. Marked ones get their status color.
+const NAME = "block w-full rounded px-1 py-0.5 text-left";
+const MEAL_COLORS = { lunch: "border-blue-500/50 bg-blue-950/40", dinner: "border-red-500/60 bg-red-950/50" };
+const WEEK_BAR = () => `<div class="mb-3 hidden md:block">${weekBar()}</div>`;
 
 /* ---------- The top of the calendar: what this person has to do ---------- */
 
@@ -42,7 +46,7 @@ const toShow = (s) => (s.day >= state.week && s.day <= addDays(state.week, 6))
 function withBigHtml(me, big) {
   if (!big) return `<p class="${CARD} mb-6 text-sm">New members do wash and wait on with their big. Yours isn't set yet, so ask an admin.</p>`;
   const jobs = state.data.spots.flatMap((s) => onSpot(s).filter((p) => p.little && p.brother_id === me)).filter(toShow);
-  return `<section class="${CARD} mb-6 text-sm"><p>You do wash and wait on with your big, <b class="text-zinc-100">${nameOf(big)}</b>. They sign up, you go with them, and you both get points. You don't lose points if you can't make it.</p>
+  return `<section class="${CARD} mb-6 text-sm">${WEEK_BAR()}<p>You do wash and wait on with your big, <b class="text-zinc-100">${nameOf(big)}</b>. They sign up, you go with them, and you both get points. You don't lose points if you can't make it.</p>
     ${jobs.length ? `<ul class="mt-3">${jobs.map(mySpotHtml).join("")}</ul>
       <p class="mt-2 text-xs text-zinc-400">After you do a job, mark it here. An admin has to approve it before you get the points.</p>` : '<p class="mt-2 text-zinc-400">They aren\'t on anything this week.</p>'}</section>`;
 }
@@ -60,12 +64,12 @@ function mineHtml() {
     : week_excusals.some((e) => e.week === week && e.brother_id === me) ? "You're excused this week."
       : short <= 0 ? "You're all set this week."
         : `<b class="text-red-400">You still need to sign up for ${short} this week.</b>${addDays(week, 6) >= today ? " If you don't, you may be put in an open spot." : ""}`;
-  return `<section class="${CARD} mb-6 text-sm"><p>${status}</p>
+  return `<section class="${CARD} mb-6 text-sm">${WEEK_BAR()}<p>${status}</p>
     ${mine.length ? `<ul class="mt-3">${mine.map(mySpotHtml).join("")}</ul>
       <p class="mt-2 text-xs text-zinc-400">After you do a job, mark it here. An admin has to approve it before you get the points.</p>` : ""}</section>`;
 }
 
-/* ---------- The week ---------- */
+/* ---------- The month ---------- */
 
 function seatHtml(day, meal, job, seat, first) {
   const { spots, me, can_edit, today, calendar } = state.data;
@@ -80,35 +84,40 @@ function seatHtml(day, meal, job, seat, first) {
     const colored = others.map((p) => (p.status === "planned" ? nameOf(p.brother_id) : `<span class="rounded border px-1 ${look(p)[1]}">${nameOf(p.brother_id)}</span>`)).join(", ");
     const text = `${nameOf(s.brother_id)}${s.autofilled && s.status !== "planned" ? ' <span class="text-orange-300" aria-hidden="true">●</span>' : ""}${pair ? `<span class="block truncate font-normal">with ${colored}</span>` : ""}`;
     const title = `title="${nameOf(s.brother_id)}: ${label}${s.autofilled ? ", autofilled" : ""}${others.map((p) => `. With ${nameOf(p.brother_id)}: ${look(p)[0]}`).join("")}"`;
-    const ring = s.brother_id === me ? " ring-2 ring-white" : "";
-    return can_edit ? button(text, "edit-seat", `${CHIP} ${color}${ring}`, `${at} ${title}`)
-      : `<span class="${CHIP} ${color}${ring}" ${title}>${text}</span>`;
+    const plain = s.status === "planned" && !s.autofilled && !isOff(day);
+    const style = `${NAME} ${plain ? (can_edit ? "hover:bg-zinc-700" : "") : `border font-semibold ${color}`}${s.brother_id === me ? " font-bold text-white underline" : ""}`;
+    return can_edit ? button(text, "edit-seat", style, `${at} ${title}`) : `<span class="${style}" ${title}>${text}</span>`;
   }
-  if (calendar.closed || isOff(day)) return `<span class="${CHIP} border-zinc-800 text-zinc-500">Empty</span>`;
+  if (calendar.closed || isOff(day)) return `<span class="${NAME} text-zinc-500">Empty</span>`;
   const label = `aria-label="${can_edit ? "Put someone on" : "Sign up for"} ${WEEKDAYS[weekday(day)]} ${jobLabel({ meal, job })}"`;
-  const open = `${CHIP} border-dashed border-zinc-600 text-zinc-300 hover:border-red-500 hover:text-white`;
+  const open = `${NAME} font-semibold ${day < today ? "text-zinc-400" : "text-amber-300"} hover:bg-zinc-700 hover:text-white`;
   if (can_edit) return button("+ Add", "edit-seat", open, `${at} ${label}`);
   const canSign = me && !person(me).new_member && !isAway(me) && day >= today && first && !onJob.some((x) => x.brother_id === me);
-  return canSign ? button("+ Sign up", "sign-up", open, `${at} ${label}`) : `<span class="${CHIP} border-zinc-800 text-zinc-500">Open</span>`;
+  return canSign ? button("+ Sign up", "sign-up", open, `${at} ${label}`) : `<span class="${NAME} ${day < today ? "text-zinc-500" : "text-amber-300"}">${day < today ? "Empty" : "Open"}</span>`;
 }
 
-function dayHtml(day) {
-  const { calendar, can_edit, today, spots } = state.data;
+const inTerm = (day) => day >= state.data.calendar.starts_on && day <= state.data.calendar.ends_on;
+const hasMeal = (day, meal) => inTerm(day) && state.data.calendar[`${meal}_days`].includes(weekday(day));
+const hasAny = (day) => MEALS.some(([meal]) => hasMeal(day, meal));
+
+/** Undoing a day off, or making one. Everyone else just sees that it's off. */
+function dayOffHtml(day) {
+  const { calendar, can_edit } = state.data;
   const off = isOff(day);
-  const inTerm = day >= calendar.starts_on && day <= calendar.ends_on;
+  if (can_edit && hasAny(day) && !calendar.closed) return button(off ? "Day off (undo)" : "Make day off", "day-off", `rounded px-1 text-[11px] ${off ? "text-purple-300" : "text-zinc-500"} hover:bg-zinc-800 hover:text-white`, `data-day="${day}"`);
+  return off ? '<span class="text-[11px] text-purple-300">Day off</span>' : "";
+}
+
+function mealHtml(day, meal, label) {
+  const { calendar, spots, me } = state.data;
   const seats = Array.from({ length: calendar.people_per_job }, (_, i) => i + 1);
-  return `<section class="rounded-xl border ${day === today ? "border-red-500" : "border-zinc-800"} bg-zinc-900 p-2 min-w-0" aria-label="${WEEKDAYS[weekday(day)]} ${shortDay(day)}">
-    <h3 class="text-sm font-bold text-zinc-100">${WEEKDAYS[weekday(day)]} <span class="font-normal text-zinc-400">${shortDay(day)}</span></h3>
-    <p class="mb-2 h-5 text-xs">${can_edit && inTerm && !calendar.closed ? button(off ? "Day off (undo)" : "Make it a day off", "day-off", `text-xs ${off ? "text-purple-300" : "text-zinc-400"} hover:text-white`, `data-day="${day}"`) : off ? '<span class="text-purple-300">Day off</span>' : ""}</p>
-    ${MEALS.filter(([meal]) => calendar[`${meal}_days`].length).map(([meal, mealLabel]) => {
-      const has = inTerm && calendar[`${meal}_days`].includes(weekday(day));
-      // On a computer, days without a meal keep its space so the rows line up.
-      return `<div class="${has ? "" : "hidden lg:block lg:invisible"}" ${has ? "" : 'aria-hidden="true"'}>${JOBS.map(([job, label]) => {
-        const free = seats.find((n) => !spots.some((s) => s.day === day && s.meal === meal && s.job === job && s.seat === n));
-        return `<div class="mb-2"><p class="mb-1 text-xs text-zinc-400">${mealLabel} ${label}</p>
-          <div class="grid grid-cols-2 gap-1 lg:grid-cols-1">${seats.map((n) => (has ? seatHtml(day, meal, job, n, n === free) : `<span class="${CHIP}">-</span>`)).join("")}</div></div>`;
-      }).join("")}</div>`;
-    }).join("")}</section>`;
+  const here = spots.filter((s) => s.day === day && s.meal === meal);
+  const mine = here.some((s) => onSpot(s).some((p) => p.brother_id === me));
+  return `<div class="${EVENT} ${MEAL_COLORS[meal]} ${mine ? "ring-2 ring-white" : ""}"><p class="font-bold text-white">${label}</p>
+    ${JOBS.map(([job, jobName]) => {
+      const free = seats.find((n) => !here.some((s) => s.job === job && s.seat === n));
+      return `<p class="mt-1 ${EVENT_LABEL}">${jobName}</p>${seats.map((n) => seatHtml(day, meal, job, n, n === free)).join("")}`;
+    }).join("")}</div>`;
 }
 
 function needHtml() {
@@ -117,7 +126,7 @@ function needHtml() {
   const need = stillNeed(state.week);
   const excused = week_excusals.filter((e) => e.week === state.week);
   const over = addDays(state.week, 6) < state.data.today;
-  return `<section class="${CARD} mt-6 text-sm">
+  return `<section class="${CARD} mt-6 text-sm">${WEEK_BAR()}
     <div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">${over ? "Didn't sign up" : "Haven't signed up"} this week (${need.length})</h2>
       ${need.length && !over && !calendar.closed ? button("Autofill open spots", "autofill", PRIMARY) : ""}</div>
     ${need.length ? `<ul class="flex flex-wrap gap-2">${need.map((id) => `<li class="flex items-center gap-2 rounded-lg border border-zinc-700 px-2 py-1">${nameOf(id)}${calendar.closed ? "" : button("Excuse", "excuse-week", LINK, `data-id="${id}"`)}</li>`).join("")}</ul>`
@@ -126,18 +135,13 @@ function needHtml() {
 }
 
 function calendarHtml() {
-  const { calendar, today } = state.data;
-  const list = weeks();
-  const at = list.indexOf(state.week);
+  const { calendar } = state.data;
   const days = [0, 1, 2, 3, 4, 5, 6].filter((d) => calendar.lunch_days.includes(d) || calendar.dinner_days.includes(d));
   return `${calendar.closed ? `<p class="${CARD} mb-6 text-sm">This term is closed, so nothing can be changed.</p>` : ""}
     ${mineHtml()}
-    <div class="mb-4 flex items-center gap-2">
-      ${button("←", "week", SMALL, `data-week="${list[at - 1] ?? ""}" aria-label="Week before" ${at ? "" : "disabled"}`)}
-      <select data-change="week" aria-label="Week" class="${INPUT} min-w-0">${list.map((w, i) => `<option value="${w}" ${w === state.week ? "selected" : ""}>Week ${i + 1}: ${shortDay(w)} to ${shortDay(addDays(w, 6))}${today >= w && today <= addDays(w, 6) ? " (now)" : ""}</option>`).join("")}</select>
-      ${button("→", "week", SMALL, `data-week="${list[at + 1] ?? ""}" aria-label="Week after" ${at < list.length - 1 ? "" : "disabled"}`)}
-    </div>
-    <div ${state.data.brothers.some((b) => b.new_member && b.big_id) ? "data-pairs" : ""} class="group/week grid gap-2 sm:grid-cols-2 lg:grid-cols-(--days)" style="--days: repeat(${days.length}, minmax(0, 1fr))">${days.map((d) => dayHtml(addDays(state.week, d))).join("")}</div>
+    ${termCalendar({ corner: dayOffHtml, narrow: [0, 1, 2, 3, 4, 5, 6].filter((d) => !days.includes(d)), empty: "No meals this week.",
+      phoneDays: days.map((d) => addDays(state.week, d)).filter(hasAny),
+      body: (day) => MEALS.filter(([meal]) => hasMeal(day, meal)).map(([meal, label]) => mealHtml(day, meal, label)).join("") })}
     <ul class="mt-4 flex flex-wrap gap-2 text-xs" aria-label="What the colors mean">${Object.entries(STATUS).map(([key, [label, color]]) => {
       const points = { done: calendar.points_done, solo: calendar.points_solo, missed: calendar.points_missed, excused: 0 }[key];
       return `<li class="rounded border px-2 py-0.5 font-semibold ${color}">${label}${points === undefined ? "" : ` (${signed(points)})`}</li>`;
@@ -229,7 +233,7 @@ const saveMarks = (marks, message) => change(() => send("PUT", "/spots/status", 
 const excuseWeek = (id, excused) => change(() => send("PUT", here("/week-excusal"), { week: state.week, brother_id: id, excused }), `${person(id).last_name} ${excused ? "is excused" : "isn't excused"} this week.`);
 
 function showWeek(week) {
-  state.week = week;
+  setWeek(week);
   render();
 }
 
@@ -242,6 +246,7 @@ runPage({
   actions: {
     ...setupActions,
     week: (_, el) => showWeek(el.dataset.week),
+    month(_, el) { setMonth(el.dataset.month); render(); },
     "edit-seat": (_, el) => seatDialog(el.dataset),
     "sign-up"(_, el) {
       const { day, meal, job } = el.dataset;

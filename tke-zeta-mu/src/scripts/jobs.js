@@ -1,15 +1,17 @@
-// The Jobs page: each house's week of jobs, taking open ones, saying they're done, and approving.
+// The House Jobs page: each house's calendar of jobs, taking open ones, saying they're done, and approving.
 import { LINK, SMALL, dialog, openDialog, plural, runPage, tabsEl, values, view } from "./page.js";
 import { CARD, INPUT, PRIMARY, button, choice, esc, options, request, showMessage, tabButton } from "./ui.js";
 import {
   STATUS, WEEKDAYS, addDays, isAway, isOff, littles, look, nameOf, notMarked, onSpot, people, person, shortDay,
-  spotById, state, toApprove, weekday, weeks,
+  setMonth, setWeek, spotById, state, toApprove, weekday,
 } from "./wash-data.js";
+import { EVENT, addMonths, termCalendar, weekBar } from "./month.js";
 import { change, here, houseLabel, jobById, refresh, send, setDraw, spotAt, spotName } from "./jobs-data.js";
 import { pointsHtml, setupActions, setupChanges, setupForms, setupHtml } from "./jobs-setup.js";
 
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
-const CHIP = "block w-full truncate rounded border px-1.5 py-1 text-left text-xs font-semibold";
+const NAME = "rounded px-1 py-0.5 text-left";
+const HOUSE_COLORS = { big_house: "border-red-500/60 bg-red-950/50", small_house: "border-blue-500/50 bg-blue-950/40", out_of_house: "border-emerald-500/50 bg-emerald-950/40" };
 // Most jobs are handed out, so "Signed up" would be wrong here.
 const label = (s) => (s.status === "planned" && !isOff(s.day) ? "Not marked" : look(s)[0]);
 const badge = (s) => `<span class="rounded border px-2 py-0.5 text-xs font-semibold ${look(s)[1]}">${label(s)}</span>`;
@@ -50,15 +52,16 @@ function mineHtml() {
       : self.new_member ? "New members do jobs with their big. Yours isn't set yet, so ask an admin."
         : roster.includes(me) || mine.length ? "Your jobs this week:" : `You're not on the ${houseLabel()} list.`;
   if (!mine.length && !self.new_member && !roster.includes(me) && !isAway(me)) return `<p class="mb-4 text-sm text-zinc-400">${intro}</p>`;
-  return `<section class="${CARD} mb-6 text-sm"><p>${intro}</p>
+  return `<section class="${CARD} mb-6 text-sm"><div class="mb-3 hidden md:block">${weekBar()}</div><p>${intro}</p>
     ${mine.length ? `<ul class="mt-3">${mine.map(mySpotHtml).join("")}</ul>
       <p class="mt-2 text-xs text-zinc-400">After you do a job, mark it here. An admin has to approve it before you get the points.</p>`
       : isAway(me) || (self.new_member && !big) ? "" : `<p class="mt-2 text-zinc-400">${big ? "They don't" : "You don't"} have any jobs this week.</p>`}</section>`;
 }
 
-/* ---------- The week ---------- */
+/* ---------- The month ---------- */
 
-function chipHtml(job, day) {
+/** Who has a job, or a button to take it. */
+function nameHtml(job, day) {
   const { me, can_edit, today, calendar, roster } = state.data;
   const s = spotAt(job.id, day);
   const at = `data-day="${day}" data-job="${job.id}"`;
@@ -67,58 +70,52 @@ function chipHtml(job, day) {
     const [, ...others] = onSpot(s);
     // Once a new member is marked, their name gets its own color, in case it isn't the same as their big's.
     const pair = others.map((p) => (p.status === "planned" ? nameOf(p.brother_id) : `<span class="rounded border px-1 ${look(p)[1]}">${nameOf(p.brother_id)}</span>`)).join(", ");
-    const text = `${nameOf(s.brother_id)}${pair ? `<span class="block truncate font-normal">with ${pair}</span>` : ""}`;
-    const style = `${CHIP} ${look(s)[1]}${s.brother_id === me ? " ring-2 ring-white" : ""}`;
+    const text = `${nameOf(s.brother_id)}${pair ? ` <span class="font-normal">with ${pair}</span>` : ""}`;
+    // Names that haven't been marked are plain, like on Sober Duty. Marked ones get their status color.
+    const plain = s.status === "planned" && !isOff(day);
+    const style = `${NAME} font-semibold ${plain ? `text-white ${can_edit ? "hover:bg-zinc-700" : ""}` : `border ${look(s)[1]}`}${s.brother_id === me ? " font-bold underline" : ""}`;
     const title = `title="${where}. ${[s, ...others].map((p) => `${nameOf(p.brother_id)}: ${label(p)}`).join(". ")}"`;
     return can_edit ? button(text, "edit-spot", style, `${at} ${title}`) : `<span class="${style}" ${title}>${text}</span>`;
   }
-  if (!runs(job, day)) return "";
-  if (calendar.closed || isOff(day)) return `<span class="${CHIP} border-zinc-800 text-zinc-500">Empty</span>`;
-  const open = `${CHIP} border-dashed border-zinc-600 text-zinc-300 hover:border-red-500 hover:text-white`;
+  if (calendar.closed || isOff(day)) return `<span class="${NAME} text-zinc-500">Empty</span>`;
+  const open = `${NAME} font-semibold ${day < today ? "text-zinc-400" : "text-amber-300"} hover:bg-zinc-700 hover:text-white`;
   if (can_edit) return button("+ Add", "edit-spot", open, `${at} aria-label="Put someone on ${where}"`);
   return roster.includes(me) && !isAway(me) && day >= today ? button("+ Take it", "sign-up", open, `${at} aria-label="Take ${where}"`)
-    : `<span class="${CHIP} border-zinc-800 text-zinc-500">Open</span>`;
+    : `<span class="${NAME} ${day < today ? "text-zinc-500" : "text-amber-300"}">${day < today ? "Empty" : "Open"}</span>`;
 }
 
 const inTerm = (day) => day >= state.data.calendar.starts_on && day <= state.data.calendar.ends_on;
 const runs = (job, day) => inTerm(day) && job.days.includes(weekday(day));
 
-function weekHtml() {
-  const { jobs, calendar, can_edit, today } = state.data;
-  if (!jobs.length) return `<p class="${CARD} text-zinc-400">There are no jobs yet.${can_edit ? " Add some in Setup." : ""}</p>`;
-  const days = [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(state.week, n))
-    .filter((day) => jobs.some((j) => j.days.includes(weekday(day)) || spotAt(j.id, day)));
-  const offButton = (day) => (can_edit && inTerm(day) && !calendar.closed
-    ? button(isOff(day) ? "Day off (undo)" : "Make it a day off", "day-off", `text-xs font-normal ${isOff(day) ? "text-purple-300" : "text-zinc-400"} hover:text-white`, `data-day="${day}"`)
-    : isOff(day) ? '<span class="text-xs font-normal text-purple-300">Day off</span>' : "");
-  const heading = (day) => `${WEEKDAYS[weekday(day)]} <span class="font-normal text-zinc-400">${shortDay(day)}</span>`;
-  const table = `<div class="hidden overflow-x-auto rounded-xl border border-zinc-800 lg:block"><table class="w-full table-fixed text-sm">
-    <thead><tr><th class="w-44 bg-zinc-900 px-3 py-2 text-left text-zinc-400">Job</th>${days.map((day) => `<th class="bg-zinc-900 px-2 py-2 text-left ${day === today ? "border-x border-t-2 border-red-500" : ""}">${heading(day)}<br />${offButton(day)}</th>`).join("")}</tr></thead>
-    <tbody>${jobs.map((job) => `<tr><th class="border-t border-zinc-800 px-3 py-2 text-left text-xs font-semibold text-zinc-100" title="${esc(job.description)}">${esc(job.name)}</th>
-      ${days.map((day) => `<td class="border-t border-zinc-800 p-1 ${day === today ? "border-x border-x-red-500" : ""}">${chipHtml(job, day)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-  // On a phone, one day at a time reads better than a wide table.
-  const cards = `<div class="grid gap-2 sm:grid-cols-2 lg:hidden">${days.map((day) => {
-    const list = jobs.filter((j) => runs(j, day) || spotAt(j.id, day));
-    return list.length ? `<section class="rounded-xl border ${day === today ? "border-red-500" : "border-zinc-800"} bg-zinc-900 p-3">
-      <h3 class="flex justify-between gap-2 text-sm font-bold text-zinc-100"><span>${heading(day)}</span>${offButton(day)}</h3>
-      ${list.map((job) => `<div class="mt-2 grid grid-cols-2 items-center gap-2"><p class="text-xs text-zinc-300">${esc(job.name)}</p>${chipHtml(job, day)}</div>`).join("")}</section>` : "";
-  }).join("")}</div>`;
-  return table + cards;
+const jobsOn = (day) => state.data.jobs.filter((job) => runs(job, day) || spotAt(job.id, day));
+
+function dayOffHtml(day) {
+  const { calendar, can_edit } = state.data;
+  const off = isOff(day);
+  if (can_edit && jobsOn(day).length && !calendar.closed) return button(off ? "Day off (undo)" : "Make day off", "day-off", `rounded px-1 text-[11px] ${off ? "text-purple-300" : "text-zinc-500"} hover:bg-zinc-800 hover:text-white`, `data-day="${day}"`);
+  return off ? '<span class="text-[11px] text-purple-300">Day off</span>' : "";
+}
+
+function dayHtml(day) {
+  const { me, house, today, calendar } = state.data;
+  const list = jobsOn(day);
+  if (!list.length) return "";
+  const spots = list.map((job) => spotAt(job.id, day)).filter(Boolean);
+  const open = list.length - spots.length;
+  const mine = spots.some((s) => onSpot(s).some((p) => p.brother_id === me));
+  return `<div class="${EVENT} ${HOUSE_COLORS[house]} ${mine ? "ring-2 ring-white" : ""}"><p class="font-bold text-white">${plural(list.length, "job")}${open && day >= today && !isOff(day) && !calendar.closed ? ` <span class="font-semibold text-amber-300">${open} open</span>` : ""}</p>
+    <ul class="mt-1 space-y-1">${list.map((job) => `<li title="${esc(job.description)}"><span class="text-zinc-400">${esc(job.name)}</span> ${nameHtml(job, day)}</li>`).join("")}</ul></div>`;
 }
 
 function calendarHtml() {
-  const { calendar, today, can_edit } = state.data;
-  const list = weeks();
-  const at = list.indexOf(state.week);
+  const { calendar, can_edit, jobs, spots } = state.data;
+  const used = new Set([...jobs.flatMap((j) => j.days), ...spots.map((s) => weekday(s.day))]);
   return `${calendar.closed ? `<p class="${CARD} mb-6 text-sm">This term is closed, so nothing can be changed.</p>` : ""}
     ${mineHtml()}
-    <div class="mb-4 flex flex-wrap items-center gap-2">
-      ${button("←", "week", SMALL, `data-week="${list[at - 1] ?? ""}" aria-label="Week before" ${at ? "" : "disabled"}`)}
-      <select data-change="week" aria-label="Week" class="${INPUT} min-w-0">${list.map((w, i) => `<option value="${w}" ${w === state.week ? "selected" : ""}>Week ${i + 1}: ${shortDay(w)} to ${shortDay(addDays(w, 6))}${today >= w && today <= addDays(w, 6) ? " (now)" : ""}</option>`).join("")}</select>
-      ${button("→", "week", SMALL, `data-week="${list[at + 1] ?? ""}" aria-label="Week after" ${at < list.length - 1 ? "" : "disabled"}`)}
-      ${can_edit && !calendar.closed ? `<span class="sm:ml-auto">${button("Fill open jobs", "fill", PRIMARY)}</span>` : ""}
-    </div>
-    ${weekHtml()}
+    ${jobs.length ? termCalendar({ corner: dayOffHtml, body: dayHtml, narrow: [0, 1, 2, 3, 4, 5, 6].filter((d) => !used.has(d)), empty: "No jobs this week.",
+      phoneDays: [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(state.week, n)).filter((day) => jobsOn(day).length),
+      extra: can_edit && !calendar.closed ? button("Fill open jobs", "fill", PRIMARY) : "" })
+      : `<p class="${CARD} text-zinc-400">There are no jobs yet.${can_edit ? " Add some in Setup." : ""}</p>`}
     <ul class="mt-4 flex flex-wrap gap-2 text-xs" aria-label="What the colors mean">${["planned", "claimed", "done", "missed", "excused"].map((key) => {
       const points = { done: calendar.points_done, missed: calendar.points_missed, excused: 0 }[key];
       return `<li class="rounded border px-2 py-0.5 font-semibold ${STATUS[key][1]}">${key === "planned" ? "Not marked" : STATUS[key][0]}${points === undefined ? "" : ` (${signed(points)})`}</li>`;
@@ -174,13 +171,15 @@ function spotDialog(jobId, day) {
       ${s ? `<span class="ml-auto">${button("Take them off", "leave", LINK, `data-id="${s.id}"`)}</span>` : ""}</div></form>`}`);
 }
 
+const monthName = () => `All of ${new Date(`${state.month}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long" })}`;
+
 function fillDialog() {
   const { roster, calendar, today } = state.data;
   const list = roster.filter((id) => !isAway(id));
-  const when = [{ key: "week", label: `This week only (${shortDay(state.week)} to ${shortDay(addDays(state.week, 6))})` }, { key: "term", label: `From today to the end of the term (${shortDay(calendar.ends_on)})` }];
+  const when = [{ key: "week", label: `One week (${shortDay(state.week)} to ${shortDay(addDays(state.week, 6))})` }, { key: "term", label: `From today to the end of the term (${shortDay(calendar.ends_on)})` }];
   openDialog(`<h2 class="text-xl font-bold mb-2">Fill open jobs</h2>
     <p class="mb-4 text-sm text-zinc-400">Splits the open jobs evenly between the ${plural(list.length, "person", "people")} on the ${houseLabel()} list. Jobs that already have someone stay the same, and days before today are skipped.</p>
-    <form data-form="fill" class="space-y-4">${choice("Which days", "when", when, addDays(state.week, 6) < today ? "term" : "week")}
+    <form data-form="fill" class="space-y-4">${choice("Which days", "when", [when[0], { key: "month", label: monthName() }, when[1]], addDays(state.week, 6) < today ? "term" : "week")}
       <p data-dialog-error role="alert" class="hidden text-sm text-red-400"></p>
       <div class="flex flex-wrap items-center gap-2"><button class="${PRIMARY}">Fill them</button>${button("Cancel", "close-dialog")}
         <span class="ml-auto"><button value="clear" class="${LINK}">Empty them instead</button></span></div></form>`);
@@ -210,7 +209,7 @@ const claim = (id, done) => change(() => send("PUT", `/spots/${id}/claim`, { don
 const saveMarks = (marks, message) => change(() => send("PUT", "/spots/status", { marks }), message);
 
 function showWeek(week) {
-  state.week = week;
+  setWeek(week);
   render();
 }
 
@@ -228,6 +227,7 @@ runPage({
       render();
     },
     week: (_, el) => showWeek(el.dataset.week),
+    month(_, el) { setMonth(el.dataset.month); render(); },
     "edit-spot": (_, el) => spotDialog(Number(el.dataset.job), el.dataset.day),
     async "sign-up"(_, el) {
       const body = { job_id: Number(el.dataset.job), day: el.dataset.day };
@@ -271,7 +271,8 @@ runPage({
       await change(() => send("PUT", here("/spot"), { job_id: Number(form.dataset.job), day: form.dataset.day, brother_id: Number(id) }));
     },
     async fill(form, submitter) {
-      const dates = form.when.value === "week" ? { first: state.week, last: addDays(state.week, 6) } : { first: state.data.today, last: state.data.calendar.ends_on };
+      const dates = { week: { first: state.week, last: addDays(state.week, 6) }, month: { first: `${state.month}-01`, last: addDays(`${addMonths(state.month, 1)}-01`, -1) },
+        term: { first: state.data.today, last: state.data.calendar.ends_on } }[form.when.value];
       if (submitter?.value !== "clear") return change(() => send("POST", here("/fill"), dates), ({ added }) => (added ? `Filled ${plural(added, "job")}.` : "There were no open jobs to fill."));
       if (confirm("Take everyone off the jobs that haven't happened yet on those days? Jobs people took themselves, and ones already marked, stay.")) await change(() => send("POST", here("/clear"), dates), ({ cleared }) => `Opened up ${plural(cleared, "job")}.`);
     },

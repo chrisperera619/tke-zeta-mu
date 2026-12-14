@@ -3,7 +3,7 @@ import { button, dialogError, esc, field, options, showMessage } from "./ui.js";
 import { LINK, day, dialog, dialogForm, openDialog, plural, textArea, values } from "./page.js";
 import { CARD, INPUT, PLAIN, PRIMARY, SMALL } from "./social-style.js";
 import { send, render, state } from "./social.js";
-import { WEEKDAYS, addDays, weekday } from "./wash-data.js";
+import { EVENT, EVENT_LABEL, monthBar, monthGrid } from "./month.js";
 import eboard from "../data/eboard.json";
 
 const ROLES = [["officer", "Officers", "officers"], ["risk", "Risk managers", "risks"], ["brother", "Sober brothers", "brothers"]];
@@ -38,35 +38,18 @@ function namesHtml(d) {
     if (!d[count]) return "";
     const names = on.map((s) => (s.brother_id === state.sober.me ? `<b class="text-white underline">${nameOf(s.brother_id)}</b>` : nameOf(s.brother_id)));
     if (left && !isPast(d)) names.push(`<span class="font-semibold text-amber-300">${left} open</span>`);
-    return names.length ? `<span class="mt-1 block"><span class="block text-[10px] font-semibold uppercase tracking-wide text-zinc-400">${label}</span>${names.join(", ")}</span>` : "";
+    return names.length ? `<span class="mt-1 block"><span class="${EVENT_LABEL}">${label}</span>${names.join(", ")}</span>` : "";
   }).join("");
 }
 
 const eventHtml = (d) => button(`<span class="block font-bold text-white">${title(d)}</span>${namesHtml(d)}`, "sober-night",
-  `block w-full rounded-md border px-2 py-1.5 text-left text-xs text-zinc-200 wrap-anywhere hover:border-white ${COLORS[d.type]} ${d.spots.some((s) => s.brother_id === state.sober.me) ? "ring-2 ring-white" : ""}`, `data-id="${d.id}"`);
+  `${EVENT} hover:border-white ${COLORS[d.type]} ${d.spots.some((s) => s.brother_id === state.sober.me) ? "ring-2 ring-white" : ""}`, `data-id="${d.id}"`);
 
 function monthHtml() {
   const { dates, today, can_edit } = state.sober;
-  const first = `${month}-01`;
-  const start = addDays(first, -weekday(first));
-  const days = Array.from({ length: 42 }, (_, i) => addDays(start, i));
-  const shown = days.slice(0, days[35].startsWith(month) ? 42 : days[28].startsWith(month) ? 35 : 28);
-  const on = (text) => dates.filter((d) => d.held_on === text);
-  const cell = (text) => {
-    const number = Number(text.slice(8));
-    if (!text.startsWith(month)) return '<td class="border border-zinc-800 bg-zinc-950/60"></td>';
-    return `<td class="h-24 border border-zinc-800 p-1.5 align-top ${text === today ? "outline-2 -outline-offset-2 outline-red-500" : ""}">
-      <div class="mb-1 flex items-center justify-between"><span class="text-xs font-semibold ${text === today ? "text-red-400" : "text-zinc-400"}">${number}</span>
-        ${can_edit ? button("+", "sober-add", "rounded px-1.5 text-sm text-zinc-500 hover:bg-zinc-800 hover:text-white", `data-day="${text}" aria-label="Add a date on ${day(text)}"`) : ""}</div>
-      <div class="space-y-1">${on(text).map(eventHtml).join("")}</div></td>`;
-  };
-  const rows = Array.from({ length: shown.length / 7 }, (_, i) => `<tr>${shown.slice(i * 7, i * 7 + 7).map(cell).join("")}</tr>`).join("");
-  const list = dates.filter((d) => d.held_on.startsWith(month));
-  // On a phone, a list of the nights reads better than seven thin columns.
-  return `<div class="hidden rounded-xl border border-zinc-800 bg-zinc-900/80 md:block"><table class="w-full table-fixed border-collapse">
-      <thead><tr>${WEEKDAYS.map((d) => `<th class="py-2 text-xs font-semibold text-zinc-400">${d.slice(0, 3)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
-    <ul class="space-y-3 md:hidden">${list.map((d) => `<li><p class="mb-1 text-sm font-semibold ${d.held_on === today ? "text-red-400" : "text-zinc-300"}">${WEEKDAYS[weekday(d.held_on)]}, ${day(d.held_on)}</p>${eventHtml(d)}</li>`).join("")
-      || `<li class="${CARD} text-center text-zinc-400">No dates this month.</li>`}</ul>`;
+  return monthGrid({ month, today, empty: "No dates this month.", phoneDays: [...new Set(dates.map((d) => d.held_on).filter((d) => d.startsWith(month)))],
+    corner: (date) => (can_edit ? button("+", "sober-add", "rounded px-1.5 text-sm text-zinc-500 hover:bg-zinc-800 hover:text-white", `data-day="${date}" aria-label="Add a date on ${day(date)}"`) : ""),
+    body: (date) => dates.filter((d) => d.held_on === date).map(eventHtml).join("") });
 }
 
 function mineHtml() {
@@ -84,15 +67,12 @@ function neededHtml() {
 }
 
 export function soberHtml() {
-  const { can_edit, people } = state.sober;
-  const [year, number] = month.split("-").map(Number);
+  const { can_edit, people, today } = state.sober;
   const ready = people.some((p) => ["prytanis", "exec"].includes(p.role)) && people.some((p) => p.role === "risk");
   return `${mineHtml()}
     ${can_edit && !ready ? `<div class="${CARD} mb-6 flex flex-wrap items-center gap-3 border-amber-500/50! text-sm"><p class="grow">Pick your exec board and risk managers first, so they can be put on dates at random.</p>${button("Set them up", "sober-people", PRIMARY)}</div>` : ""}
     <div class="mb-4 flex flex-wrap items-center gap-2">
-      ${button("←", "sober-month", SMALL, 'data-step="-1" aria-label="Month before"')}
-      <h2 class="w-40 text-center text-lg font-bold text-white">${new Date(year, number - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" })}</h2>
-      ${button("→", "sober-month", SMALL, 'data-step="1" aria-label="Month after"')}${button("Today", "sober-month", SMALL, 'data-step="0"')}
+      ${monthBar({ month, today, action: "sober-month" })}
       ${can_edit ? `<div class="flex flex-wrap gap-2 md:ml-auto">${button("+ Add date", "sober-add", PRIMARY)}${button("Exec & risks", "sober-people", PLAIN)}${button("Paste from sheet", "sober-paste", PLAIN)}</div>` : ""}</div>
     ${monthHtml()}${neededHtml()}`;
 }
@@ -180,10 +160,7 @@ function peopleDialog(note = "") {
 
 export const soberActions = {
   "sober-month"(_, el) {
-    const step = Number(el.dataset.step);
-    const [y, m] = month.split("-").map(Number);
-    const to = new Date(y, m - 1 + step, 1);
-    month = step ? `${to.getFullYear()}-${String(to.getMonth() + 1).padStart(2, "0")}` : state.sober.today.slice(0, 7);
+    month = el.dataset.month;
     render();
   },
   "sober-night": nightDialog,

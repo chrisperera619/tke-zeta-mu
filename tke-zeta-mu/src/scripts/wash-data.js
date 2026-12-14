@@ -2,7 +2,7 @@
 import { dialog, plural } from "./page.js";
 import { esc, request, showMessage } from "./ui.js";
 
-export const state = { data: null, tab: "calendar", week: null };
+export const state = { data: null, tab: "calendar", week: null, month: null };
 
 export const MEALS = [["lunch", "Lunch"], ["dinner", "Dinner"]];
 export const JOBS = [["waiton", "Wait On"], ["wash", "Wash"]];
@@ -87,14 +87,32 @@ export async function refresh(id = state.data?.calendar?.id) {
   pickWeek();
 }
 
-/** Stay on the same week if this term has it. Otherwise go to this week, or the closest one. */
+const firstDay = (a, b) => (a > b ? a : b);
+
+/** Go to a week, and the month it's in. */
+export function setWeek(week) {
+  const { calendar, today } = state.data;
+  state.week = week;
+  state.month = (sunday(today) === week ? today : firstDay(week, calendar.starts_on)).slice(0, 7);
+}
+
+/** Go to a month, and its first week. This month goes to this week. */
+export function setMonth(month) {
+  const { calendar, today } = state.data;
+  const list = weeks();
+  const week = sunday(today.startsWith(month) ? today : firstDay(`${month}-01`, calendar.starts_on));
+  state.week = list.includes(week) ? week : week < list[0] ? list[0] : list.at(-1);
+  state.month = month;
+}
+
+/** Stay on the same week and month if this term has them. Otherwise go to this week, or the closest one. */
 export function pickWeek() {
   const { calendar, today } = state.data;
   if (!calendar) return;
   const list = weeks();
-  if (!list.includes(state.week)) {
-    state.week = list.includes(sunday(today)) ? sunday(today) : today < list[0] ? list[0] : list.at(-1);
-  }
+  const inTerm = state.month >= calendar.starts_on.slice(0, 7) && state.month <= calendar.ends_on.slice(0, 7);
+  if (list.includes(state.week) && inTerm) return;
+  setWeek(list.includes(sunday(today)) ? sunday(today) : today < list[0] ? list[0] : list.at(-1));
 }
 
 let draw;
