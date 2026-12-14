@@ -24,6 +24,12 @@ const STATUSES = [
 ];
 const STATUS = Object.fromEntries(STATUSES.map(([key, label, active, text]) => [key, { label, active, text }]));
 
+// People on IQP are set as away on the Points page. Marks from before that still show as IQP,
+// but it can't be picked for anyone new.
+const oldIqp = () => data.sessions.some((s) => Object.values(s.marks).some((m) => m.status === "I"));
+const shownStatuses = () => STATUSES.filter(([key]) => key !== "I" || oldIqp());
+const orIqp = (word) => (oldIqp() ? ` ${word} IQP` : "");
+
 let data = null;
 let excusals = null;
 let tab = "totals";
@@ -160,7 +166,7 @@ function renderTotals() {
   view.innerHTML = `
     <div class="flex flex-wrap items-end gap-x-6 gap-y-3 mb-4">
       <label class="text-sm text-zinc-400">Term<select data-term class="${INPUT} block mt-1">${options(data.terms, term)}</select></label>
-      <p class="text-sm text-zinc-400 pb-2">P present, E excused, IQP away, A absent.
+      <p class="text-sm text-zinc-400 pb-2">P present, E excused,${oldIqp() ? " IQP away," : ""} A absent.
         <span class="text-red-400 font-semibold">Red name</span>: in danger of a strike this term for being under 50% attendance${isParty ? "" : " or missing a ritual unexcused"}.</p>
     </div>
     ${awayHtml(term)}
@@ -176,7 +182,7 @@ function renderTotals() {
         }).join("")}
         ${events.map((s) => `<td class="${TD} text-center">${mark(s.marks[b.id])}</td>`).join("")}</tr>`).join("")}</tbody>
     </table></div>
-    <p class="text-sm text-zinc-500 mt-3">These points are part of everyone's total on the Points page. Excused and IQP don't count for or against the 50%.</p>`
+    <p class="text-sm text-zinc-500 mt-3">These points are part of everyone's total on the Points page. Excused${orIqp("and")} ${oldIqp() ? "don't" : "doesn't"} count for or against the 50%.</p>`
     : `<p class="${CARD} text-zinc-400">No ${EVENTS} in ${termLabel(term)}.</p>`}`;
 }
 
@@ -194,13 +200,13 @@ function renderEvents() {
     ${data.can_edit ? `<div class="mb-4">${button(`New ${EVENT}`, "edit-event", PRIMARY)}</div>` : ""}
     ${data.sessions.length ? `<div class="${WRAP}"><table class="${TABLE}">
       <thead><tr><th class="${TH}">Date</th>${isParty ? "" : `<th class="${TH}">Type</th>`}<th class="${TH}">Term</th>
-        ${STATUSES.map(([, label]) => `<th class="${TH} text-right">${label}</th>`).join("")}<th class="${TH} text-right">Attendance</th></tr></thead>
+        ${shownStatuses().map(([, label]) => `<th class="${TH} text-right">${label}</th>`).join("")}<th class="${TH} text-right">Attendance</th></tr></thead>
       <tbody>${[...data.sessions].reverse().map((s) => {
         const c = count(s);
         return `<tr><td class="${TD}"><button type="button" data-open="${s.id}" class="font-medium text-zinc-100 hover:text-red-400 underline decoration-zinc-600 underline-offset-4">${day(s.held_on)}</button>
             ${s.optional ? `<span class="text-zinc-400 ml-2">Optional</span>` : ""}${s.held_on > data.today ? `<span class="text-zinc-400 ml-2">Upcoming</span>` : ""}</td>
           ${isParty ? "" : `<td class="${TD}">${esc(rule(s.type).label)}</td>`}<td class="${TD}">${termLabel(s.term)}</td>
-          ${STATUSES.map(([key]) => `<td class="${TD} text-right tabular-nums">${c[key]}</td>`).join("")}
+          ${shownStatuses().map(([key]) => `<td class="${TD} text-right tabular-nums">${c[key]}</td>`).join("")}
           <td class="${TD} text-right tabular-nums">${percent(c.P, c.total)}</td></tr>`;
       }).join("")}</tbody></table></div>` : empty()}`;
 }
@@ -209,15 +215,15 @@ function renderEvents() {
 
 function pointsText(s) {
   const r = rule(s.type);
-  return `Present ${signed(s.points_override ?? r.present)}, absent ${s.optional ? "0 (optional)" : signed(r.absent)}, excused and IQP 0.`;
+  return `Present ${signed(s.points_override ?? r.present)}, absent ${s.optional ? "0 (optional)" : signed(r.absent)}, excused${orIqp("and")} 0.`;
 }
 
 function statsHtml(s) {
   const c = count(s);
   const tile = (label, value) => `<div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
     <p class="text-xs text-zinc-400">${label}</p><p class="text-xl font-bold tabular-nums">${value}</p></div>`;
-  return `<div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
-    ${STATUSES.map(([key, label]) => tile(label, c[key])).join("")}
+  return `<div class="grid grid-cols-3 ${oldIqp() ? "sm:grid-cols-6" : "sm:grid-cols-5"} gap-2">
+    ${shownStatuses().map(([key, label]) => tile(label, c[key])).join("")}
     ${tile("Attendance", percent(c.P, c.total))}${tile("Minus excused", percent(c.P, c.total - c.E - c.I))}</div>`;
 }
 
@@ -246,7 +252,7 @@ function rosterRow(s, b) {
     <span class="grow min-w-40">${name}</span>
     ${isParty ? "" : `<label class="text-xs text-zinc-400 flex items-center gap-1.5"><input type="checkbox" data-no-vote ${m.no_vote ? "checked" : ""} class="accent-red-600" />Can't vote</label>`}
     <span role="group" aria-label="${esc(b.last_name)}" class="flex rounded-lg border border-zinc-700 overflow-hidden">
-      ${STATUSES.map(([key, label, active]) => `<button type="button" data-status="${key}" aria-pressed="${m.status === key}"
+      ${STATUSES.filter(([key]) => key !== "I" || s.marks[b.id]?.status === "I").map(([key, label, active]) => `<button type="button" data-status="${key}" aria-pressed="${m.status === key}"
         class="px-3 py-1.5 text-xs font-semibold ${m.status === key ? active : "bg-zinc-950 text-zinc-400 hover:text-white"}">${label}</button>`).join("")}</span>
     <button type="button" data-off-list aria-label="Take ${esc(b.last_name)} off this list" title="Take off this list" class="text-zinc-500 hover:text-red-400 px-1">&times;</button></li>`;
 }
@@ -263,7 +269,7 @@ function namesHtml(s) {
     const names = data.brothers.filter((b) => wanted.includes((edits.get(b.id) ?? s.marks[b.id])?.status)).map((b) => esc(b.last_name));
     return `<div class="${CARD}"><h3 class="font-semibold mb-1">${label} (${names.length})</h3><p class="text-sm text-zinc-400">${names.join(", ") || "No one"}</p></div>`;
   };
-  return list("Excused or IQP", ["E", "I"]) + list("Absent", ["A"]);
+  return list(`Excused${orIqp("or")}`, ["E", "I"]) + list("Absent", ["A"]);
 }
 
 function addOptions(s) {
