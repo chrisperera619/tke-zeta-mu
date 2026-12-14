@@ -3,16 +3,25 @@ from fastapi import Cookie, Depends, HTTPException
 from database import get_db
 
 
+# What someone owes for social, for queries that join users u and social_settings cfg. Past risk
+# managers pay half, rounded up to the cent, and current ones pay nothing.
+OWED = """(CASE u.risk_manager WHEN 'current' THEN 0 WHEN 'past' THEN (cfg.payment_cents + 1) / 2
+            ELSE cfg.payment_cents END)"""
+# Until the payment is set, nobody counts as paid except current risk managers.
+HAS_PAID = f"(u.risk_manager = 'current' OR (cfg.payment_cents > 0 AND u.paid_cents >= {OWED}))"
+
+
 def get_current_user(session_token: str | None = Cookie(default=None)):
     if not session_token:
         raise HTTPException(status_code=401, detail="Not logged in")
     with get_db() as conn:
         user = conn.execute(
-            """
+            f"""
             SELECT u.id, u.name, u.email, u.role, u.approved,
-                   u.rush_role, u.can_vote, u.social_role, u.paid_social, u.risk_manager
+                   u.rush_role, u.can_vote, u.social_role, {HAS_PAID} AS has_paid
             FROM sessions s
             JOIN users u ON u.id = s.user_id
+            CROSS JOIN social_settings cfg
             WHERE s.token = %s
             """,
             (session_token,),
@@ -70,8 +79,8 @@ def is_social_staff(user):
 
 
 def can_add_guests(user):
-    """Members have to pay social first. Current risk managers don't pay."""
-    return is_social_staff(user) or user["paid_social"] or user["risk_manager"] == "current"
+    """Members have to pay all of social first. Current risk managers don't pay."""
+    return is_social_staff(user) or user["has_paid"]
 
 
 def can_edit_payments(user):

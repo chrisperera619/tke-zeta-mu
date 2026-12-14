@@ -2,7 +2,7 @@
 import { TABLE, TD, TH, WRAP, button, choice, esc, field, options } from "./ui.js";
 import { LINK, day, dialogForm, photo, photoField, plural, readNames, readPhoto, stat, textArea, time, values, view } from "./page.js";
 import { CARD, INPUT, PLAIN, PRIMARY, SMALL } from "./social-style.js";
-import { peoplePaidBox } from "./social-payments.js";
+import { paidText } from "./social-payments.js";
 import { change, render, send, state } from "./social.js";
 
 const YEARS = ["Freshmen", "Sophomores", "Juniors", "Seniors"];
@@ -179,13 +179,13 @@ const ROLES = [{ key: "", label: "Member" }, { key: "social", label: "Social" },
 
 const peopleHtml = () => `<ul class="text-sm text-zinc-400 mb-4 list-disc pl-5 space-y-1"><li><strong>Social</strong> adds guests, approves the waitlist and sees the warnings.</li><li><strong>Social Chair</strong> can do everything on this page. Website admins always can.</li>
     <li><strong>Hypophetes</strong> changes the Payments tab.</li>
-    <li><strong>Has paid social</strong> lets a member add guests, up to each event's limit. It's the same as on the Payments tab.</li></ul>
+    <li><strong>Has paid social</strong> lets a member add guests, up to each event's limit. Change it on the Payments tab.</li></ul>
   <div class="${WRAP}"><table class="${TABLE}"><thead><tr>${["Name", "Social position", "Has paid social"].map((h) => `<th class="${TH}">${h}</th>`).join("")}</tr></thead>
   <tbody>${state.setup.people.map((p) => {
     const fixed = p.role === "admin" || p.id === state.data.me;
     return `<tr><td class="${TD}"><p class="font-medium">${esc(p.name)}</p><p class="text-xs text-zinc-400">${esc(p.email)}</p></td>
       <td class="${TD}">${fixed ? (p.role === "admin" ? "Website admin" : "Social Chair (you)") : `<select data-change="social-role" data-person="${p.id}" aria-label="Social position for ${esc(p.name)}" class="${INPUT}">${options(ROLES, p.social_role)}</select>`}</td>
-      <td class="${TD}">${peoplePaidBox(p)}</td></tr>`;
+      <td class="${TD}">${paidText(p)}</td></tr>`;
   }).join("")}</tbody></table></div>`;
 
 const historyHtml = () => `<ul class="${CARD} text-sm divide-y divide-zinc-800">${state.setup.log.map((l) => `<li class="py-2"><p class="wrap-anywhere">${esc(l.action)}</p>

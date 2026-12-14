@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from auth import can_edit_payments, get_current_user, require_payment_editor
+from auth import HAS_PAID, OWED, can_edit_payments, get_current_user, require_payment_editor
 from database import get_db
 from social import social_log
 
@@ -20,13 +20,8 @@ class AmountIn(BaseModel):
 
 
 class PaymentIn(BaseModel):
-    paid: bool | None = None
+    paid: Decimal | None = Field(default=None, ge=0, le=100_000, decimal_places=2)  # in total so far
     risk_manager: Literal["", "past", "current"] | None = None
-
-
-def owed(cents, risk_manager):
-    """Past risk managers pay half, rounded up to the cent. Current ones pay nothing."""
-    return {"": cents, "past": (cents + 1) // 2, "current": 0}[risk_manager]
 
 
 @router.get("")
@@ -34,12 +29,10 @@ def get_payments(user=Depends(get_current_user)):
     with get_db() as conn:
         cents = conn.execute("SELECT payment_cents FROM social_settings").fetchone()["payment_cents"]
         people = conn.execute(
-            """
-            SELECT id, name, risk_manager, paid_social AS paid FROM users
-            WHERE approved = 1 ORDER BY lower(name), id
+            f"""
+            SELECT u.id, u.name, u.risk_manager, u.paid_cents, {OWED} AS owed_cents, {HAS_PAID} AS has_paid
+            FROM users u CROSS JOIN social_settings cfg WHERE u.approved = 1 ORDER BY lower(u.name), u.id
             """).fetchall()
-    for person in people:
-        person["owed_cents"] = owed(cents, person["risk_manager"])
     return {"payment_cents": cents, "can_edit": can_edit_payments(user), "people": people}
 
 
@@ -55,8 +48,8 @@ def set_amount(data: AmountIn, user=Depends(require_payment_editor)):
 def start_new_term(user=Depends(require_payment_editor)):
     """Everyone has to pay again. Risk managers stay as they are."""
     with get_db() as conn:
-        count = conn.execute("UPDATE users SET paid_social = FALSE WHERE paid_social").rowcount
-        social_log(conn, user, f"Marked everyone as not paid ({count} had paid)")
+        count = conn.execute("UPDATE users SET paid_cents = 0 WHERE paid_cents > 0").rowcount
+        social_log(conn, user, f"Started a new term: cleared what {count} people had paid")
     return {"count": count}
 
 
@@ -67,13 +60,22 @@ def set_payment(ident: int, data: PaymentIn, user=Depends(require_payment_editor
     with get_db() as conn:
         person = conn.execute(
             """
-            UPDATE users SET paid_social = COALESCE(%s, paid_social), risk_manager = COALESCE(%s, risk_manager)
+            UPDATE users SET paid_cents = COALESCE(%s, paid_cents), risk_manager = COALESCE(%s, risk_manager)
             WHERE id = %s AND approved = 1 RETURNING name
-            """, (data.paid, data.risk_manager, ident)).fetchone()
+            """, (None if data.paid is None else int(data.paid * 100), data.risk_manager, ident)).fetchone()
         if not person:
             raise HTTPException(status_code=404, detail="That account is gone or not approved yet.")
+        if data.paid:
+            row = conn.execute(
+                f"SELECT {OWED} AS owed, cfg.payment_cents FROM users u CROSS JOIN social_settings cfg WHERE u.id = %s",
+                (ident,)).fetchone()
+            if not row["payment_cents"]:
+                raise HTTPException(status_code=400, detail="Set the social payment first.")
+            if data.paid * 100 > row["owed"]:
+                raise HTTPException(
+                    status_code=400, detail=f"{person['name']} only owes ${row['owed'] / 100:.2f} in total.")
         if data.paid is not None:
-            social_log(conn, user, f"Marked {person['name']} as {'paid' if data.paid else 'not paid'}")
+            social_log(conn, user, f"Set {person['name']}'s social paid so far to ${data.paid:.2f}")
         if data.risk_manager is not None:
             social_log(conn, user, f"Marked {person['name']} as {RISK_LABELS[data.risk_manager]}")
     return {"id": ident}

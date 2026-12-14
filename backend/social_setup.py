@@ -6,7 +6,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from auth import get_current_user, is_social_chair, require_social_chair, require_social_staff
+from auth import HAS_PAID, get_current_user, is_social_chair, require_social_chair, require_social_staff
 from database import get_db
 from photos import PhotoIn, delete_with_photo, replace_photo
 from points import GONE, insert, log, update
@@ -96,8 +96,10 @@ def get_jobs_and_slots(conn):
 
 def get_people(conn):
     return conn.execute(
-        "SELECT id, name, email, role, social_role, paid_social, risk_manager FROM users WHERE approved = 1 ORDER BY lower(name)"
-    ).fetchall()
+        f"""
+        SELECT u.id, u.name, u.email, u.role, u.social_role, u.risk_manager, {HAS_PAID} AS has_paid
+        FROM users u CROSS JOIN social_settings cfg WHERE u.approved = 1 ORDER BY lower(u.name)
+        """).fetchall()
 
 
 @router.get("/setup")

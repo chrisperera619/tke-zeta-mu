@@ -14,19 +14,6 @@ TABLES = """
     ALTER TABLE users ADD COLUMN IF NOT EXISTS can_vote BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS social_role TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS risk_manager TEXT NOT NULL DEFAULT '';
-    -- "Has paid social" replaced "Can add guests" (social_adder), and keeps who was ticked.
-    DO $$ BEGIN
-        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                       WHERE table_schema = current_schema() AND table_name = 'users'
-                         AND column_name = 'paid_social') THEN
-            ALTER TABLE users ADD COLUMN paid_social BOOLEAN NOT NULL DEFAULT FALSE;
-            IF EXISTS (SELECT 1 FROM information_schema.columns
-                       WHERE table_schema = current_schema() AND table_name = 'users'
-                         AND column_name = 'social_adder') THEN
-                UPDATE users SET paid_social = social_adder;
-            END IF;
-        END IF;
-    END $$;
     -- The Front Door level is gone.
     UPDATE users SET social_role = '' WHERE social_role = 'front_door';
 
@@ -187,6 +174,21 @@ TABLES = """
         a_term BOOLEAN NOT NULL DEFAULT TRUE
     );
     ALTER TABLE social_settings ADD COLUMN IF NOT EXISTS payment_cents INTEGER NOT NULL DEFAULT 0;
+    -- Amounts paid replaced a "has paid" tick (paid_social). Anyone ticked counts as paid in full.
+    DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = current_schema() AND table_name = 'users'
+                         AND column_name = 'paid_cents') THEN
+            ALTER TABLE users ADD COLUMN paid_cents INTEGER NOT NULL DEFAULT 0;
+            IF EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = current_schema() AND table_name = 'users'
+                         AND column_name = 'paid_social') THEN
+                UPDATE users u SET paid_cents = CASE u.risk_manager
+                    WHEN 'past' THEN (cfg.payment_cents + 1) / 2 ELSE cfg.payment_cents END
+                FROM social_settings cfg WHERE u.paid_social AND u.risk_manager <> 'current';
+            END IF;
+        END IF;
+    END $$;
     CREATE TABLE IF NOT EXISTS social_log (
         id SERIAL PRIMARY KEY,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
