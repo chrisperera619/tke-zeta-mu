@@ -59,7 +59,7 @@ def open_calendar(conn, ident):
     if not calendar:
         raise bad(GONE, 404)
     if calendar["closed"]:
-        raise bad(f"{calendar['name']} is closed. An admin can reopen it in Setup.")
+        raise bad(f"{calendar['name']} is closed. An admin can reopen it under Admin.")
     return calendar
 
 
@@ -199,7 +199,7 @@ def sign_up(ident: int, data: SpotIn, user=Depends(get_current_user)):
         check_brothers(conn, (me,), calendar, "house jobs")
         if not conn.execute("SELECT 1 FROM house_roster WHERE calendar_id = %s AND brother_id = %s",
                             (ident, me)).fetchone():
-            raise bad(f"You're not on the {HOUSES[calendar['house']]} list. An admin can add you in Setup.")
+            raise bad(f"You're not on the {HOUSES[calendar['house']]} list. An admin can add you under Admin.")
         check_job(conn, calendar, data)
         if data.day < today(conn):
             raise bad("That day is over.")
@@ -319,7 +319,7 @@ def fill_jobs(ident: int, data: DatesIn, user=Depends(require_admin)):
                WHERE r.calendar_id = %s AND NOT b.new_member AND b.iqp_term <> %s""",
             (ident, calendar["term"])).fetchall()]
         if not people:
-            raise bad("Nobody is on this house's list yet. Add people in Setup.")
+            raise bad("Nobody is on this house's list yet. Add people under Admin.")
         jobs = conn.execute("SELECT * FROM house_jobs WHERE calendar_id = %s", (ident,)).fetchall()
         off = {r["day"] for r in conn.execute(
             "SELECT day FROM house_days_off WHERE calendar_id = %s", (ident,)).fetchall()}

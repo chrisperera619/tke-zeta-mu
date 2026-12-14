@@ -45,6 +45,10 @@ export function tabButton(key, label, selected) {
     class="px-3 py-1.5 rounded-lg text-sm font-semibold ${selected ? "bg-red-600 text-white" : "bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white"}">${label}</button>`;
 }
 
+/** At the end of a page's tabs, for people who can change its settings. */
+export const adminLink = (href) =>
+  `<a href="${href}" class="ml-auto self-center text-sm font-semibold text-red-400 hover:text-red-300">Admin settings</a>`;
+
 export function button(text, action, style = PLAIN, attributes = "") {
   return `<button type="button" data-action="${action}" class="${style}" ${attributes}>${text}</button>`;
 }

@@ -1,0 +1,16 @@
+---
+import AdminLayout from "../../layouts/AdminLayout.astro";
+---
+<AdminLayout current="House Meeting">
+  <div id="attendance-tabs" role="tablist" aria-label="House Meeting admin sections" class="flex flex-wrap gap-2 mb-6 empty:hidden"></div>
+  <p id="points-message" role="status" class="hidden mb-4"></p>
+  <div id="attendance-view" data-admin="settings" data-kind="house_meeting" class="scheme-dark text-zinc-300">Loading...</div>
+  <dialog
+    id="attendance-dialog"
+    class="scheme-dark m-auto w-full max-w-lg bg-zinc-900 text-zinc-100 border border-zinc-700 rounded-2xl p-6 backdrop:bg-black/70"
+  ></dialog>
+</AdminLayout>
+
+<script>
+  import "../../scripts/attendance.js";
+</script>

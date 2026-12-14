@@ -1,0 +1,17 @@
+---
+import AdminLayout from "../../layouts/AdminLayout.astro";
+---
+<AdminLayout current="House Jobs">
+  <div id="app-banner" class="mb-4"></div>
+  <div id="app-tabs" role="tablist" aria-label="House Jobs admin sections" class="flex flex-wrap gap-2 mb-6 empty:hidden"></div>
+  <p id="points-message" role="status" class="hidden mb-4"></p>
+  <div id="app-view" data-admin="setup" class="scheme-dark text-zinc-300">Loading...</div>
+  <dialog
+    id="app-dialog"
+    class="scheme-dark m-auto w-full max-w-lg bg-zinc-900 text-zinc-100 border border-zinc-700 rounded-2xl p-6 backdrop:bg-black/70"
+  ></dialog>
+</AdminLayout>
+
+<script>
+  import "../../scripts/jobs.js";
+</script>

@@ -107,7 +107,7 @@ def open_calendar(conn, ident):
     if not calendar:
         raise bad(GONE, 404)
     if calendar["closed"]:
-        raise bad(f"{calendar['name']} is closed. An admin can reopen it in Setup.")
+        raise bad(f"{calendar['name']} is closed. An admin can reopen it under Admin.")
     return calendar
 
 
@@ -194,7 +194,7 @@ def link_account(conn, user_id, brother_id):
     if brother_id is not None:
         name = brother_names(conn, (brother_id,))[brother_id]
         if conn.execute("SELECT 1 FROM users WHERE brother_id = %s AND id <> %s", (brother_id, user_id)).fetchone():
-            raise bad(f"Another account is already set up as {name}. An admin can fix that in Setup.")
+            raise bad(f"Another account is already set up as {name}. An admin can fix that under Admin.")
     changed = conn.execute(
         "UPDATE users SET brother_id = %s WHERE id = %s AND approved = 1 RETURNING name",
         (brother_id, user_id)).fetchone()
@@ -230,7 +230,7 @@ def find_brother(conn, user):
 def pick_name(data: BrotherIn, user=Depends(get_current_user)):
     with get_db() as conn:
         if my_brother(conn, user):
-            raise bad("Your account already has a name. Ask an admin to change it in Setup.")
+            raise bad("Your account already has a name. Ask an admin to change it under Admin.")
         link_account(conn, user["id"], data.brother_id)
         log(conn, user, f"Wash/Wait On: said they're {brother_names(conn, (data.brother_id,))[data.brother_id]}")
     return {"brother_id": data.brother_id}

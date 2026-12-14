@@ -1,6 +1,6 @@
 // The House Jobs page: each house's calendar of jobs, taking open ones, saying they're done, and approving.
 import { LINK, SMALL, dialog, openDialog, plural, runPage, tabsEl, values, view } from "./page.js";
-import { CARD, INPUT, PRIMARY, button, choice, esc, options, request, showMessage, tabButton } from "./ui.js";
+import { CARD, INPUT, PRIMARY, adminLink, button, choice, esc, options, request, showMessage, tabButton } from "./ui.js";
 import {
   STATUS, WEEKDAYS, addDays, isAway, isOff, littles, look, nameOf, notMarked, onSpot, people, person, shortDay,
   setMonth, setWeek, spotById, state, toApprove, weekday,
@@ -120,7 +120,7 @@ function calendarHtml() {
     ${jobs.length ? termCalendar({ corner: dayOffHtml, body: dayHtml, narrow: [0, 1, 2, 3, 4, 5, 6].filter((d) => !used.has(d)), empty: "No jobs this week.",
       phoneDays: [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(state.week, n)).filter((day) => jobsOn(day).length),
       extra: can_edit && !calendar.closed ? button("Fill open jobs", "fill", PRIMARY) : "" })
-      : `<p class="${CARD} text-zinc-400">There are no jobs yet.${can_edit ? " Add some in Setup." : ""}</p>`}
+      : `<p class="${CARD} text-zinc-400">There are no jobs yet.${can_edit ? " Add some under Admin settings." : ""}</p>`}
     <ul class="mt-4 flex flex-wrap gap-2 text-xs" aria-label="What the colors mean">${["planned", "claimed", "done", "missed", "excused"].map((key) => {
       const points = { done: calendar.points_done, missed: calendar.points_missed, excused: 0 }[key];
       return `<li class="rounded border px-2 py-0.5 font-semibold ${STATUS[key][1]}">${key === "planned" ? "Not marked" : STATUS[key][0]}${points === undefined ? "" : ` (${signed(points)})`}</li>`;
@@ -192,21 +192,24 @@ function fillDialog() {
 
 /* ---------- Putting it together ---------- */
 
+const ADMIN = Boolean(view.dataset.admin); // the House Jobs setup under Admin
+if (ADMIN) state.tab = "setup";
+
 function render() {
   const { data } = state;
   const { calendar, calendars, can_edit, houses, house, waiting } = data;
   document.getElementById("app-banner").innerHTML = `<div role="group" aria-label="House" class="grid max-w-xl grid-cols-3 rounded-xl border border-zinc-700 bg-zinc-900 p-1">${houses.map((h) =>
-    button(`${h.label}${waiting?.[h.key] ? ` (${waiting[h.key]})` : ""}`, "house", `rounded-lg px-2 py-2 text-sm font-semibold ${h.key === house ? "bg-zinc-100 text-zinc-950" : "text-zinc-300 hover:text-white"}`, `data-house="${h.key}" aria-pressed="${h.key === house}"`)).join("")}</div>`;
+    button(`${h.label}${!ADMIN && waiting?.[h.key] ? ` (${waiting[h.key]})` : ""}`, "house", `rounded-lg px-2 py-2 text-sm font-semibold ${h.key === house ? "bg-zinc-100 text-zinc-950" : "text-zinc-300 hover:text-white"}`, `data-house="${h.key}" aria-pressed="${h.key === house}"`)).join("")}</div>`;
   const count = calendar && can_edit ? toApprove().length + requests().length : 0;
-  const tabs = [["calendar", "Calendar"], ...(can_edit ? [["approve", `Approve${count ? ` (${count})` : ""}`]] : []), ["points", "Points"], ...(can_edit ? [["setup", "Setup"]] : [])];
-  const tab = calendar || !can_edit ? state.tab : "setup";
-  tabsEl.innerHTML = calendar ? tabs.map(([key, label]) => tabButton(key, label, key === tab)).join("") : "";
-  if (!calendar && !can_edit) {
-    view.innerHTML = `<p class="${CARD}">There are no ${houseLabel()} jobs yet.</p>`;
+  const tabs = [["calendar", "Calendar"], ...(can_edit ? [["approve", `Approve${count ? ` (${count})` : ""}`]] : []), ["points", "Points"]];
+  // The link opens setup for the house being shown.
+  if (!ADMIN) tabsEl.innerHTML = (calendar ? tabs.map(([key, label]) => tabButton(key, label, key === state.tab)).join("") : "") + (can_edit ? adminLink(`/admin/jobs#${house}`) : "");
+  if (!calendar && !ADMIN) {
+    view.innerHTML = `<p class="${CARD}">There are no ${houseLabel()} jobs yet.${can_edit ? " Start them under Admin settings." : ""}</p>`;
     return;
   }
   const picker = calendars.length > 1 ? `<label class="mb-4 block text-sm text-zinc-400">Term<select data-change="calendar" class="${INPUT} mt-1 block">${options(calendars.map((c) => ({ key: c.id, label: esc(c.name) + (c.closed ? " (closed)" : "") })), calendar.id)}</select></label>` : "";
-  view.innerHTML = picker + { calendar: calendarHtml, approve: approveHtml, points: pointsHtml, setup: setupHtml }[tab]();
+  view.innerHTML = picker + { calendar: calendarHtml, approve: approveHtml, points: pointsHtml, setup: setupHtml }[state.tab]();
 }
 setDraw(render);
 
@@ -292,7 +295,8 @@ document.addEventListener("visibilitychange", async () => {
   if (!dialog.open && state.tab === "calendar") render();
 });
 
-refresh().then(render).catch((error) => {
+const linked = ["big_house", "small_house", "out_of_house"].find((h) => ADMIN && location.hash === `#${h}`);
+refresh(linked).then(render).catch((error) => {
   view.innerHTML = "";
   showMessage(error.message, true);
 });

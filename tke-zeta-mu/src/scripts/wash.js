@@ -1,13 +1,13 @@
 // The Wash/Wait On page: the calendar, signing up, approving and autofill.
 import { LINK, SMALL, dialog, dialogForm, openDialog, plural, runPage, tabsEl, values, view } from "./page.js";
-import { CARD, INPUT, PLAIN, PRIMARY, button, choice, esc, options, showMessage, tabButton } from "./ui.js";
+import { CARD, INPUT, PLAIN, PRIMARY, adminLink, button, choice, esc, options, showMessage, tabButton } from "./ui.js";
 import {
   JOBS, MEALS, STATUS, WEEKDAYS, addDays, change, here, isAway, isOff, jobLabel, look, nameOf, notMarked, onSpot, people, person,
   refresh, send, setDraw, setMonth, setWeek, shortDay, spotById, spotLabel, spotsText, state, stillNeed, toApprove, weekday,
 } from "./wash-data.js";
 import { EVENT, EVENT_LABEL, termCalendar, weekBar } from "./month.js";
 import { requests, switching } from "./switches.js";
-import { pointsHtml, setupActions, setupChanges, setupForms, setupHtml } from "./wash-setup.js";
+import { peopleHtml as bigsAndAccountsHtml, pointsHtml, setupActions, setupChanges, setupForms, setupHtml } from "./wash-setup.js";
 
 const signed = (n) => `${n > 0 ? "+" : ""}${n}`;
 // Names that haven't been marked are plain, like on Sober Duty. Marked ones get their status color.
@@ -136,7 +136,7 @@ function needHtml() {
     <div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">${over ? "Didn't sign up" : "Haven't signed up"} this week (${need.length})</h2>
       ${need.length && !over && !calendar.closed ? button("Autofill open spots", "autofill", PRIMARY) : ""}</div>
     ${need.length ? `<ul class="flex flex-wrap gap-2">${need.map((id) => `<li class="flex items-center gap-2 rounded-lg border border-zinc-700 px-2 py-1">${nameOf(id)}${calendar.closed ? "" : button("Excuse", "excuse-week", LINK, `data-id="${id}"`)}</li>`).join("")}</ul>`
-      : `<p class="text-zinc-400">${state.data.meal_plan.length ? "Everyone on the meal plan is covered." : "Nobody is on the meal plan yet. Add people in Setup."}</p>`}
+      : `<p class="text-zinc-400">${state.data.meal_plan.length ? "Everyone on the meal plan is covered." : "Nobody is on the meal plan yet. Add people under Admin settings."}</p>`}
     ${excused.length ? `<h3 class="mt-4 mb-2 font-semibold">Excused this week</h3><ul class="flex flex-wrap gap-2">${excused.map((e) => `<li class="flex items-center gap-2 rounded-lg border border-purple-600 px-2 py-1">${nameOf(e.brother_id)}${calendar.closed ? "" : button("Undo", "unexcuse-week", LINK, `data-id="${e.brother_id}"`)}</li>`).join("")}</ul>` : ""}</section>`;
 }
 
@@ -217,16 +217,22 @@ async function planAutofill() {
 
 /* ---------- Putting it together ---------- */
 
+// Under Admin this script shows one part of setup instead of the calendar: "setup" or "people".
+const ADMIN = view.dataset.admin;
+if (ADMIN) state.tab = "setup";
+
 function render() {
   const { data } = state;
   const { calendar, calendars, can_edit } = data;
   const count = calendar && can_edit ? toApprove().length + requests().length : 0;
-  const tabs = [["calendar", "Calendar"], ...(can_edit ? [["approve", `Approve${count ? ` (${count})` : ""}`]] : []), ["points", "Points"], ...(can_edit ? [["setup", "Setup"]] : [])];
-  if (!tabs.some(([key]) => key === state.tab)) state.tab = "calendar";
-  if (!calendar && can_edit) state.tab = "setup";
-  tabsEl.innerHTML = calendar || can_edit ? tabs.map(([key, label]) => tabButton(key, label, key === state.tab)).join("") : "";
-  if (!calendar && state.tab !== "setup") {
-    view.innerHTML = `<p class="${CARD}">There's no wash/wait on calendar yet.</p>`;
+  if (ADMIN === "people") {
+    view.innerHTML = bigsAndAccountsHtml();
+    return;
+  }
+  const tabs = [["calendar", "Calendar"], ...(can_edit ? [["approve", `Approve${count ? ` (${count})` : ""}`]] : []), ["points", "Points"]];
+  if (!ADMIN) tabsEl.innerHTML = (calendar ? tabs.map(([key, label]) => tabButton(key, label, key === state.tab)).join("") : "") + (can_edit ? adminLink("/admin/wash") : "");
+  if (!calendar && !ADMIN) {
+    view.innerHTML = `<p class="${CARD}">There's no wash/wait on calendar yet.${can_edit ? " Start one under Admin settings." : ""}</p>`;
     return;
   }
   const picker = calendars.length > 1 ? `<label class="mb-4 block text-sm text-zinc-400">Term<select data-change="calendar" class="${INPUT} mt-1 block">${options(calendars.map((c) => ({ key: c.id, label: esc(c.name) + (c.closed ? " (closed)" : "") })), calendar.id)}</select></label>` : "";

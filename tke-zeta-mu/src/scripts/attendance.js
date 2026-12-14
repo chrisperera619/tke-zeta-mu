@@ -1,7 +1,7 @@
 // House meeting and work party attendance. Everyone can view; the server rejects
 // changes from non-admins, so hiding the controls here is only for tidiness.
 import {
-  CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, dialogButtons, dialogError, esc, field, options,
+  CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, adminLink, button, choice, dialogButtons, dialogError, esc, field, options,
   request as send, showMessage, tabButton,
 } from "./ui.js";
 import { approvalsHtml, excusalFormHtml } from "./excusals.js";
@@ -10,6 +10,7 @@ const view = document.getElementById("attendance-view");
 const tabsEl = document.getElementById("attendance-tabs");
 const dialog = document.getElementById("attendance-dialog");
 const kind = view.dataset.kind;
+const admin = Boolean(view.dataset.admin); // the Points and Import page under Admin
 const isParty = kind === "work_party";
 const EVENT = isParty ? "work party" : "meeting";
 const EVENTS = isParty ? "work parties" : "meetings";
@@ -32,7 +33,7 @@ const orIqp = (word) => (oldIqp() ? ` ${word} IQP` : "");
 
 let data = null;
 let excusals = null;
-let tab = "totals";
+let tab = admin ? "settings" : "totals";
 let term = null;
 let openId = null; // the event being viewed, if any
 let edits = new Map(); // brother id -> { status, no_vote }
@@ -97,15 +98,16 @@ tabsEl.addEventListener("click", (e) => {
 });
 
 function render() {
+  if (admin) { renderSettings(); return; }
   const tabs = [["totals", "Totals"], ["events", isParty ? "Work Parties" : "Meetings"]];
   tabs.push(["excuse", "Excusal Form"]);
   if (data.can_edit) {
     const n = excusals.waiting.length;
-    tabs.push(["approve", `Approve Excusals${n ? ` (${n})` : ""}`], ["settings", "Points &amp; Import"]);
+    tabs.push(["approve", `Approve Excusals${n ? ` (${n})` : ""}`]);
   }
-  tabsEl.innerHTML = tabs.map(([key, label]) => tabButton(key, label, key === tab)).join("");
+  tabsEl.innerHTML = tabs.map(([key, label]) => tabButton(key, label, key === tab)).join("")
+    + (data.can_edit ? adminLink(isParty ? "/admin/work-party" : "/admin/attendance") : "");
   if (tab === "totals") renderTotals();
-  else if (tab === "settings") renderSettings();
   else if (tab === "excuse") view.innerHTML = excusalFormHtml({ ...data, excusals, isParty, day });
   else if (tab === "approve") view.innerHTML = approvalsHtml({ ...data, excusals, isParty, day });
   else if (openId) renderEvent();
@@ -113,7 +115,7 @@ function render() {
 }
 
 const empty = () => `<p class="${CARD} text-zinc-400">No ${EVENTS} yet.${data.can_edit
-  ? ` Add one under ${isParty ? "Work Parties" : "Meetings"}, or bring in the spreadsheet under Points &amp; Import.` : ""}</p>`;
+  ? ` Add one under ${isParty ? "Work Parties" : "Meetings"}, or bring in the spreadsheet under Admin.` : ""}</p>`;
 
 function awayHtml(key) {
   const names = data.brothers.filter((b) => b.iqp_term === key).map((b) => esc(b.last_name));
@@ -420,7 +422,7 @@ async function decide(id, status) {
 
 // The pop-up's Review link, when it points at the page that's already open.
 document.addEventListener("click", async (e) => {
-  if (!e.target.closest(`[data-review="${kind}"]`) || !data?.can_edit) return;
+  if (admin || !e.target.closest(`[data-review="${kind}"]`) || !data?.can_edit) return;
   e.preventDefault();
   if (!leaveEdits()) return;
   openId = null;
@@ -481,7 +483,6 @@ const ACTIONS = {
   "run-import": () => pendingImport && change(async () => {
     await request("POST", `/${kind}/import`, { ...pendingImport, replace: true });
     pendingImport = null;
-    tab = "totals";
     term = null;
   }, "Import finished. Points are updated."),
 };
@@ -610,7 +611,7 @@ dialog.addEventListener("submit", runForm);
 
 refresh().then(() => {
   // The pop-up links here with #approve.
-  if (location.hash === "#approve" && data.can_edit) tab = "approve";
+  if (!admin && location.hash === "#approve" && data.can_edit) tab = "approve";
   if (location.hash) history.replaceState(null, "", location.pathname);
   render();
 }).catch((error) => {

@@ -1,6 +1,6 @@
-// The Points and Setup tabs on the Jobs page.
+// The Points tab on the House Jobs page, and its setup under Admin.
 import { LINK, SMALL, dialogForm, plural, readNames, textArea, values, view } from "./page.js";
-import { CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, esc, field, options, request, showMessage } from "./ui.js";
+import { CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, esc, field } from "./ui.js";
 import { WEEKDAYS, everyone, isAway, isOff, littles, nameOf, people, person, shortDay, state } from "./wash-data.js";
 import { change, here, houseLabel, jobById, send } from "./jobs-data.js";
 
@@ -55,16 +55,6 @@ function rosterHtml() {
     <button class="${PRIMARY}">Save list</button></form>`;
 }
 
-function bigsHtml() {
-  const { brothers } = state.data;
-  const bigs = people(brothers.filter((b) => !b.new_member)).map((b) => (isAway(b.key) ? { ...b, label: `${b.label} (away on IQP)` } : b));
-  const news = people(brothers.filter((b) => b.new_member));
-  return `<section class="${CARD} text-sm"><h2 class="mb-1 text-lg font-bold">New members and their bigs (${news.length})</h2>
-    <p class="mb-3 text-zinc-400">New members can do any job their big has, in any house, and never lose points. These pairs are the same ones Wash/Wait On uses. ${news.length ? "" : "To add some, tick New member for them on the Points page."}</p>
-    <ul class="grid gap-2 sm:grid-cols-2">${news.map((b) => `<li class="flex items-center gap-2"><span class="w-32 truncate">${b.label}</span>
-      <select data-change="big" data-person="${b.key}" aria-label="Big for ${b.label}" class="${INPUT} min-w-0 grow py-1!">${options([{ key: "", label: "No big set" }, ...bigs], person(b.key).big_id ?? "")}</select></li>`).join("")}</ul></section>`;
-}
-
 export function setupHtml() {
   const { calendar: c, terms } = state.data;
   if (!c) return `<section class="${CARD}"><h2 class="mb-2 text-lg font-bold">Start ${houseLabel()} jobs</h2><p class="mb-4 text-sm text-zinc-400">Pick the dates for the term. The jobs from your spreadsheet are added for you, then you pick who's on the list.</p>${button("New term", "new-calendar", PRIMARY)}</section>`;
@@ -72,7 +62,7 @@ export function setupHtml() {
       <p>${shortDay(c.starts_on)} to ${shortDay(c.ends_on)}. Points go to ${terms.find((t) => t.key === c.term).label}. Done ${c.points_done}, missed ${c.points_missed}.</p>
       <div class="mt-4 flex flex-wrap items-center gap-2">${c.closed ? "" : button("Change", "edit-calendar", PLAIN)}${button(c.closed ? "Reopen term" : "Close term", "close-calendar", PLAIN)}${button("New term", "new-calendar", PRIMARY)}
         <span class="ml-auto">${button("Delete term", "delete-calendar", LINK)}</span></div></section>
-    ${c.closed ? "" : rosterHtml() + jobsHtml()}${bigsHtml()}`;
+    ${c.closed ? "" : rosterHtml() + jobsHtml()}`;
 }
 
 function calendarDialog(c) {
@@ -142,17 +132,6 @@ export const setupActions = {
 
 export const setupChanges = {
   "roster-count": countTicks,
-  async big(el) {
-    const id = Number(el.dataset.person), big = el.value ? Number(el.value) : null;
-    try {
-      await request("PUT", "/api/wash/bigs", { pairs: [{ brother_id: id, big_id: big }] });
-    } catch (error) {
-      el.value = person(id).big_id ?? "";
-      throw error;
-    }
-    person(id).big_id = big;
-    showMessage("Saved.");
-  },
   async manual(el) {
     const points = Number(el.value || 0);
     if (!Number.isInteger(points)) throw new Error("Use a whole number.");
@@ -166,8 +145,7 @@ export const setupForms = {
     if (id) return change(() => send("PUT", `/calendars/${id}`, values(form)));
     return send("POST", "/calendars", { ...values(form), house: state.data.house }).then((made) => {
       state.week = null;
-      state.tab = "setup";
-      return change(async () => {}, "Term added. Next, pick who's on the list, then use Fill open jobs on the Calendar.", made.id);
+      return change(async () => {}, "Term added. Next, pick who's on the list, then use Fill open jobs on the House Jobs page.", made.id);
     });
   },
   job(form) {

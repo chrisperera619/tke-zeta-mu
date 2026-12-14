@@ -1,7 +1,7 @@
-// Points page. Everyone can view; the server rejects changes from non-admins,
-// so hiding the admin tabs here is only for tidiness.
+// The Points page, and the Points section of Admin. The server rejects changes from non-admins,
+// so keeping the admin tabs apart is only for tidiness.
 import {
-  CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, dialogButtons, dialogError, esc, field, options,
+  CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, adminLink, button, choice, dialogButtons, dialogError, esc, field, options,
   request as send, showMessage, tabButton,
 } from "./ui.js";
 
@@ -29,9 +29,10 @@ let BREAKDOWN = COLUMNS;
 const view = document.getElementById("points-view");
 const tabsEl = document.getElementById("points-tabs");
 const dialog = document.getElementById("points-dialog");
+const admin = Boolean(view.dataset.admin);
 
 let data = null;
-let tab = "standings";
+let tab = admin ? "enter" : "standings";
 let group = "in_house";
 let search = "";
 let sortKey = "total";
@@ -51,7 +52,7 @@ async function refresh() {
   // New members don't get ritual points.
   const noRitual = !data.categories.some((c) => c.key === "ritual");
   BREAKDOWN = COLUMNS.filter(([key]) => key !== "ritual" || !noRitual);
-  document.getElementById("points-note").classList.toggle("hidden", !noRitual);
+  document.getElementById("points-note")?.classList.toggle("hidden", !noRitual);
 }
 
 // Run a change, reload the numbers, and report the outcome.
@@ -71,14 +72,15 @@ async function change(action, success) {
 /* ---------- Tabs ---------- */
 
 function tabs() {
-  const list = [
-    ["standings", "Standings"], ["breakdown", "Breakdown"], ["stats", "Statistics"],
-    ["positions", "Positions"], ["housing", "Housing"],
-  ];
-  if (data.can_edit) {
-    list.push(["enter", "Enter Points"], ["brothers", "Manage Brothers"], ["settings", "Settings & Import"], ["log", "History"]);
+  if (admin) {
+    return [["enter", "Enter Points"], ["brothers", "Manage Brothers"], ["positions", "Positions"],
+      ["settings", "Settings & Import"], ["log", "History"]];
   }
-  return list;
+  return [
+    ["standings", "Standings"], ["breakdown", "Breakdown"], ["stats", "Statistics"],
+    // Admins have Positions under Admin, where they can change it.
+    ...(data.can_edit ? [] : [["positions", "Positions"]]), ["housing", "Housing"],
+  ];
 }
 
 function leaveEdits() {
@@ -105,12 +107,13 @@ const VIEWS = {
 };
 
 function render() {
-  tabsEl.innerHTML = tabs().map(([key, label]) => tabButton(key, label, key === tab)).join("");
+  tabsEl.innerHTML = tabs().map(([key, label]) => tabButton(key, label, key === tab)).join("")
+    + (data.can_edit && !admin ? adminLink("/admin") : "");
   VIEWS[tab]();
 }
 
 const empty = () => `<p class="${CARD} text-zinc-400">${data.can_edit
-  ? "No brothers yet. Use Settings &amp; Import to bring in the spreadsheet, or add people under Manage Brothers."
+  ? "No brothers yet. Go to Admin to bring in the spreadsheet under Settings &amp; Import, or add people under Manage Brothers."
   : "No points have been added yet."}</p>`;
 
 /* ---------- Standings ---------- */
@@ -583,7 +586,7 @@ const ACTIONS = {
     return change(async () => {
       await request("POST", "/import", { ...pendingImport, replace: true });
       pendingImport = null;
-      tab = "standings";
+      tab = "brothers";
     }, "Import finished.");
   },
 };

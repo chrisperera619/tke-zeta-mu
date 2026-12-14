@@ -57,7 +57,7 @@ def ask_to_switch(tab: Tab, ident: int, user=Depends(get_current_user)):
             raise bad("That day is over.")
         if tab == "jobs" and not conn.execute(
                 "SELECT 1 FROM house_roster WHERE calendar_id = %s AND brother_id = %s", (calendar["id"], me)).fetchone():
-            raise bad(f"You're not on the {house.HOUSES[calendar['house']]} list. An admin can add you in Setup.")
+            raise bad(f"You're not on the {house.HOUSES[calendar['house']]} list. An admin can add you under Admin.")
         conn.execute(f"INSERT INTO {table}_requests (spot_id, brother_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                      (ident, me))
     return {"id": ident}

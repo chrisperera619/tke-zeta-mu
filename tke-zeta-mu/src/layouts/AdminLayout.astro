@@ -1,0 +1,28 @@
+---
+// The frame around every Admin page. These pages reuse the regular pages' scripts with data-admin set
+// on the view. The server decides who can change things; Layout.astro only keeps others off the pages.
+import Layout from "./Layout.astro";
+const { current } = Astro.props;
+const sections = [
+  { label: "Points", href: "/admin" },
+  { label: "Bigs & Accounts", href: "/admin/people" },
+  { label: "House Meeting", href: "/admin/attendance" },
+  { label: "Work Party", href: "/admin/work-party" },
+  { label: "Wash/Wait On", href: "/admin/wash" },
+  { label: "House Jobs", href: "/admin/jobs" },
+];
+---
+<Layout title={`${current} Admin | TKE Zeta Mu`}>
+  <h1 class="text-3xl font-bold mb-6">Admin</h1>
+  <nav aria-label="Admin sections" class="flex flex-wrap gap-x-5 gap-y-2 border-b border-zinc-800 mb-6 text-sm font-semibold">
+    {sections.map((s) => (
+      <a
+        href={s.href}
+        data-admin-section
+        aria-current={s.label === current ? "page" : undefined}
+        class={`border-b-2 pb-2 ${s.label === current ? "border-red-500 text-white" : "border-transparent text-zinc-400 hover:text-white"}`}
+      >{s.label}</a>
+    ))}
+  </nav>
+  <slot />
+</Layout>

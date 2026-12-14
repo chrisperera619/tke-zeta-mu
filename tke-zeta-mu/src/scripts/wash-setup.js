@@ -1,4 +1,4 @@
-// The Points and Setup tabs on the Wash/Wait On page.
+// The Points tab on the Wash/Wait On page, and its setup, the bigs and the accounts under Admin.
 import { LINK, dialogForm, plural, readNames, values, view } from "./page.js";
 import { CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, esc, field, options, showMessage } from "./ui.js";
 import { WEEKDAYS, change, everyone, here, isAway, isOff, nameOf, people, person, send, shortDay, state } from "./wash-data.js";
@@ -48,7 +48,7 @@ function bigsHtml() {
   const list = people(brothers.filter((b) => !b.new_member)).map((b) => (isAway(b.key) ? { ...b, label: `${b.label} (away on IQP)` } : b));
   const news = people(brothers.filter((b) => b.new_member));
   return `<section class="${CARD} mb-6 text-sm"><h2 class="mb-1 text-lg font-bold">New members and their bigs (${news.length})</h2>
-    <p class="mb-3 text-zinc-400">New members do every job their big is on. They don't sign up. They get points once you approve them, and don't lose any if they don't go. ${news.length ? "" : "To add some, tick New member for them on the Points page."}</p>
+    <p class="mb-3 text-zinc-400">New members go along on their big's Wash/Wait On and House Jobs. They don't sign up. They get points once you approve them, and don't lose any if they don't go. ${news.length ? "" : "To add some, press Edit next to them under Points, Manage Brothers, and tick New member."}</p>
     ${news.length ? `<ul class="mb-4 grid gap-2 sm:grid-cols-2">${news.map((b) => `<li class="flex items-center gap-2"><span class="w-32 truncate">${b.label}</span>
       <select data-change="big" data-person="${b.key}" aria-label="Big for ${b.label}" class="${INPUT} min-w-0 grow py-1!">${options([{ key: "", label: "No big set" }, ...list], person(b.key).big_id ?? "")}</select></li>`).join("")}</ul>
     <details><summary class="cursor-pointer font-semibold">Paste them from the sheet instead</summary>
@@ -59,10 +59,10 @@ function bigsHtml() {
 function accountsHtml() {
   const { accounts, brothers } = state.data;
   const list = people(brothers);
-  return `<details class="${CARD}"><summary class="cursor-pointer text-lg font-bold">Who each account is (${accounts.filter((a) => !a.brother_id).length} not set)</summary>
+  return `<section class="${CARD}"><h2 class="text-lg font-bold">Who each account is (${accounts.filter((a) => !a.brother_id).length} not set)</h2>
     <p class="my-3 text-sm text-zinc-400">This is how the site knows whose spot it is when someone signs up. It matches people by full name, or they pick their own name the first time. Fix it here if someone picked wrong.</p>
     <ul class="space-y-2 text-sm">${accounts.map((a) => `<li class="flex flex-wrap items-center gap-2"><span class="w-48 truncate">${esc(a.name)}</span>
-      <select data-change="account" data-account="${a.id}" aria-label="Who ${esc(a.name)} is" class="${INPUT} py-1!">${options([{ key: "", label: "Not set" }, ...list], a.brother_id ?? "")}</select></li>`).join("")}</ul></details>`;
+      <select data-change="account" data-account="${a.id}" aria-label="Who ${esc(a.name)} is" class="${INPUT} py-1!">${options([{ key: "", label: "Not set" }, ...list], a.brother_id ?? "")}</select></li>`).join("")}</ul></section>`;
 }
 
 export function setupHtml() {
@@ -75,8 +75,10 @@ export function setupHtml() {
       <p>Done ${c.points_done}, solo ${c.points_solo}, missed ${c.points_missed}.</p>
       <div class="mt-4 flex flex-wrap items-center gap-2">${c.closed ? "" : button("Change", "edit-calendar", PLAIN)}${button(c.closed ? "Reopen term" : "Close term", "close-calendar", PLAIN)}${button("New term", "new-calendar", PRIMARY)}
         <span class="ml-auto">${button("Delete term", "delete-calendar", LINK)}</span></div></section>
-    ${c.closed ? "" : mealPlanHtml()}${bigsHtml()}${accountsHtml()}`;
+    ${c.closed ? "" : mealPlanHtml()}`;
 }
+
+export const peopleHtml = () => bigsHtml() + accountsHtml();
 
 function calendarDialog(c) {
   const { terms, typed_terms: typed } = state.data;
@@ -112,7 +114,7 @@ export const setupActions = {
     }
     if (!pairs.length) throw new Error("No pairs found. Copy both columns together, so each line has a new member and their big, spelled like on the Points page.");
     await change(() => send("PUT", "/bigs", { pairs }), `Saved ${plural(pairs.length, "pair")}.`);
-    if (missing.length) document.getElementById("big-missing").textContent = `Skipped: ${missing.join(", ")}. Check the spelling, and that the new member is ticked as one on the Points page.`;
+    if (missing.length) document.getElementById("big-missing").textContent = `Skipped: ${missing.join(", ")}. Check the spelling, and that the new member is ticked as one under Manage Brothers.`;
     document.getElementById("big-missing").closest("details").open = missing.length > 0;
   },
   "new-calendar": () => calendarDialog(),
