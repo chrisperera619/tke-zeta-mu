@@ -30,6 +30,7 @@ from wash_setup import router as wash_setup_router
 from pathlib import Path
 from typing import Literal
 from fastapi.staticfiles import StaticFiles
+import time
 
 init_db()
 app = FastAPI()
@@ -73,17 +74,43 @@ def signup(data: SignUpRequest):
         raise HTTPException(status_code=400, detail="Email already registered")
     return {"message": "Account created. Waiting for E-Board approval."}
 
+MAX_TRIES = 5
+WINDOW = 15 * 60
+
+failures = {}
+
+def is_blocked(key):
+    """Whether this key has failed too many times in the last WINDOW seconds."""
+    now = time.time()
+    times = failures.get(key, [])
+    recent = [t for t in times if now - t < WINDOW]
+    return len(recent) >= MAX_TRIES
+
+def record_failure(key):
+    """Remember that this key just failed, and forget its failures that are too old to matter."""
+    now = time.time()
+    times = failures.get(key, [])
+    recent = [t for t in times if now - t < WINDOW]
+    failures[key] = recent + [now]
+
 @app.post("/api/login")
 def login(data: LoginRequest, response: Response):
     """Check the password and start a session, kept in a cookie the page's scripts can't read for 30 days."""
+    email = data.email.lower().strip()
+    # Before the password check, so the answer is the same whether or not the password is right.
+    if is_blocked(email):
+        raise HTTPException(status_code=429, detail="Too many failed login attempts. Try again in 15 minutes.")
+
     with get_db() as conn:
         user = conn.execute(
             "SELECT * FROM users WHERE email = %s",
-            (data.email.lower().strip(),),
+            (email,),
         ).fetchone()
 
         if not user or not password_hash.verify(data.password, user["password_hash"]):
+            record_failure(email)
             raise HTTPException(status_code=401, detail="Invalid email or password")
+        failures.pop(email, None)
 
         if not user["approved"]:
             raise HTTPException(status_code=403, detail="Account pending E-Board approval")
