@@ -1,102 +1,147 @@
 ---
 import Layout from "../layouts/Layout.astro";
 ---
-<Layout title="Login | TKE Zeta Mu" requireAuth={false}>
-  <div class="max-w-md mx-auto bg-zinc-900 border border-zinc-800 rounded-xl p-6 space-y-6">
-    <div class="flex border-b border-zinc-800">
-      <button id="tab-login" class="flex-1 pb-3 font-semibold text-red-400 border-b-2 border-red-500">
+<Layout title="Login — TKE Zeta Mu" requireAuth={false}>
+  <div class="max-w-md mx-auto mt-10 bg-zinc-900 border border-zinc-800 rounded-2xl p-8 space-y-6">
+    <div class="text-center space-y-1">
+      <h1 class="text-2xl font-bold text-zinc-100">Brother Portal</h1>
+      <p class="text-sm text-zinc-400">Tau Kappa Epsilon — Zeta Mu Chapter</p>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+      <button id="tab-login" type="button" class="py-2 text-sm font-semibold rounded-lg bg-red-600 text-white">
         Log In
       </button>
-      <button id="tab-signup" class="flex-1 pb-3 font-semibold text-zinc-400">
+      <button id="tab-signup" type="button" class="py-2 text-sm font-semibold rounded-lg text-zinc-400 hover:text-zinc-100">
         Sign Up
       </button>
     </div>
 
     <form id="auth-form" class="space-y-4">
-      <div id="name-field" class="hidden">
-        <label class="block text-sm text-zinc-300 mb-1">Full Name</label>
-        <input id="name" type="text" placeholder="Brother Name"
-          class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+      <div id="name-field" class="hidden space-y-1">
+        <label for="name" class="block text-sm font-medium text-zinc-300">Full Name</label>
+        <input
+          id="name"
+          type="text"
+          placeholder="Chris Perera"
+          class="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-red-500"
+        />
       </div>
 
-      <div>
-        <label class="block text-sm text-zinc-300 mb-1">Email</label>
-        <input id="email" type="email" required placeholder="you@wpi.edu"
-          class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+      <div class="space-y-1">
+        <label for="email" class="block text-sm font-medium text-zinc-300">Email</label>
+        <input
+          id="email"
+          type="email"
+          required
+          placeholder="you@wpi.edu"
+          class="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-red-500"
+        />
       </div>
 
-      <div>
-        <label class="block text-sm text-zinc-300 mb-1">Password</label>
-        <input id="password" type="password" required
-          class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+      <div class="space-y-1">
+        <label for="password" class="block text-sm font-medium text-zinc-300">Password</label>
+        <input
+          id="password"
+          type="password"
+          required
+          placeholder="••••••••"
+          class="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-red-500"
+        />
       </div>
 
-      <button id="submit-btn" type="submit"
-        class="w-full bg-red-600 hover:bg-red-500 py-2.5 rounded-lg font-semibold">
+      <p id="auth-message" class="hidden text-sm rounded-lg p-3"></p>
+
+      <button
+        id="submit-btn"
+        type="submit"
+        class="w-full py-2.5 rounded-lg bg-red-600 hover:bg-red-500 font-semibold text-white transition disabled:opacity-50"
+      >
         Log In
       </button>
     </form>
-
-    <p id="status-msg" class="text-sm text-center"></p>
   </div>
 
   <script>
-    const API = "http://localhost:8000";
+    const API = "https://tke-zeta-mu.onrender.com";
     let mode = "login";
 
     const tabLogin = document.getElementById("tab-login");
     const tabSignup = document.getElementById("tab-signup");
     const nameField = document.getElementById("name-field");
     const nameInput = document.getElementById("name");
+    const emailInput = document.getElementById("email");
+    const passwordInput = document.getElementById("password");
     const submitBtn = document.getElementById("submit-btn");
-    const statusMsg = document.getElementById("status-msg");
+    const msgEl = document.getElementById("auth-message");
+    const form = document.getElementById("auth-form");
+
+    function showMessage(text, isError = false) {
+      msgEl.textContent = text;
+      msgEl.className = isError
+        ? "text-sm rounded-lg p-3 bg-red-950/60 border border-red-800 text-red-300"
+        : "text-sm rounded-lg p-3 bg-emerald-950/60 border border-emerald-800 text-emerald-300";
+    }
 
     function setMode(nextMode) {
       mode = nextMode;
-      statusMsg.textContent = "";
-      const isSignup = mode === "signup";
-      nameField.classList.toggle("hidden", !isSignup);
-      nameInput.required = isSignup;
-      submitBtn.textContent = isSignup ? "Request Account" : "Log In";
-
-      tabLogin.className = isSignup
-        ? "flex-1 pb-3 font-semibold text-zinc-400"
-        : "flex-1 pb-3 font-semibold text-red-400 border-b-2 border-red-500";
-      tabSignup.className = isSignup
-        ? "flex-1 pb-3 font-semibold text-red-400 border-b-2 border-red-500"
-        : "flex-1 pb-3 font-semibold text-zinc-400";
+      msgEl.className = "hidden";
+      if (mode === "login") {
+        tabLogin.className = "py-2 text-sm font-semibold rounded-lg bg-red-600 text-white";
+        tabSignup.className = "py-2 text-sm font-semibold rounded-lg text-zinc-400 hover:text-zinc-100";
+        nameField.classList.add("hidden");
+        nameInput.required = false;
+        submitBtn.textContent = "Log In";
+      } else {
+        tabSignup.className = "py-2 text-sm font-semibold rounded-lg bg-red-600 text-white";
+        tabLogin.className = "py-2 text-sm font-semibold rounded-lg text-zinc-400 hover:text-zinc-100";
+        nameField.classList.remove("hidden");
+        nameInput.required = true;
+        submitBtn.textContent = "Request Account";
+      }
     }
 
     tabLogin.addEventListener("click", () => setMode("login"));
     tabSignup.addEventListener("click", () => setMode("signup"));
 
-    document.getElementById("auth-form").addEventListener("submit", async (e) => {
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const email = document.getElementById("email").value;
-      const password = document.getElementById("password").value;
-      const body = mode === "signup"
-        ? { name: nameInput.value, email, password }
-        : { email, password };
+      msgEl.className = "hidden";
+      submitBtn.disabled = true;
+      submitBtn.textContent = mode === "login" ? "Logging in..." : "Submitting...";
 
-      const res = await fetch(`${API}/api/${mode}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
+      try {
+        const endpoint = mode === "login" ? "/api/login" : "/api/signup";
+        const payload =
+          mode === "login"
+            ? { email: emailInput.value, password: passwordInput.value }
+            : { name: nameInput.value, email: emailInput.value, password: passwordInput.value };
 
-      if (!res.ok) {
-        statusMsg.className = "text-sm text-center text-red-400";
-        statusMsg.textContent = data.detail || "Something went wrong.";
-        return;
-      }
+        const res = await fetch(`${API}${endpoint}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(payload),
+        });
 
-      statusMsg.className = "text-sm text-center text-emerald-400";
-      statusMsg.textContent = data.message;
+        const data = await res.json().catch(() => ({}));
 
-      if (mode === "login") {
-        window.location.href = "/";
+        if (!res.ok) {
+          showMessage(data.detail || "Something went wrong. Please try again.", true);
+          return;
+        }
+
+        if (mode === "login") {
+          window.location.replace("/");
+        } else {
+          showMessage(data.message || "Account created. Waiting for E-Board approval.", false);
+          form.reset();
+        }
+      } catch {
+        showMessage("Could not reach server. If it was asleep, wait 20 seconds and try again.", true);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = mode === "login" ? "Log In" : "Request Account";
       }
     });
   </script>
