@@ -69,7 +69,7 @@ const navLinks = [
     </div>
 
     <script>
-      const API = "https://tke-zeta-mu.onrender.com";
+      const API = "";
       const requireAuth = document.body.dataset.requireAuth === "true";
       const appShell = document.getElementById("app-shell");
       const navAuth = document.getElementById("nav-auth");
@@ -78,6 +78,12 @@ const navLinks = [
       const closeBtn = document.getElementById("close-approvals");
 
       closeBtn?.addEventListener("click", () => panel.classList.add("hidden"));
+
+      function esc(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        }[c]));
+      }
 
       async function loadUsers(badgeEl, currentUserId) {
         const res = await fetch(`${API}/api/admin/users`, { credentials: "include" });
@@ -93,14 +99,14 @@ const navLinks = [
           ? pending.map((u) => `
               <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 gap-2">
                 <div class="min-w-0">
-                  <p class="font-medium text-zinc-100 truncate">${u.name}</p>
-                  <p class="text-xs text-zinc-400 truncate">${u.email}</p>
+                  <p class="font-medium text-zinc-100 truncate">${esc(u.name)}</p>
+                  <p class="text-xs text-zinc-400 truncate">${esc(u.email)}</p>
                 </div>
                 <div class="flex gap-1.5 shrink-0">
                   <button data-id="${u.id}" class="quick-approve bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 rounded text-xs font-semibold">
                     Approve
                   </button>
-                  <button data-id="${u.id}" data-name="${u.name}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold">
+                  <button data-id="${u.id}" data-name="${esc(u.name)}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold">
                     Reject
                   </button>
                 </div>
@@ -112,12 +118,12 @@ const navLinks = [
           <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 gap-2">
             <div class="min-w-0">
               <p class="font-medium text-zinc-100 truncate">
-                ${u.name} ${u.role === "admin" ? '<span class="text-xs text-red-400">(Admin)</span>' : ""}
+                ${esc(u.name)} ${u.role === "admin" ? '<span class="text-xs text-red-400">(Admin)</span>' : ""}
               </p>
-              <p class="text-xs text-zinc-400 truncate">${u.email}</p>
+              <p class="text-xs text-zinc-400 truncate">${esc(u.email)}</p>
             </div>
             ${u.id !== currentUserId ? `
-              <button data-id="${u.id}" data-name="${u.name}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold shrink-0">
+              <button data-id="${u.id}" data-name="${esc(u.name)}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold shrink-0">
                 Remove
               </button>
             ` : ""}

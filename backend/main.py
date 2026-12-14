@@ -6,6 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from pwdlib import PasswordHash
 from database import get_db, init_db
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 
 init_db()
 app = FastAPI()
@@ -87,7 +89,7 @@ def login(data: LoginRequest, response: Response):
         key="session_token",
         value=token,
         httponly=True,
-        samesite="none" if IS_PROD else "lax",
+        samesite="lax",
         secure=IS_PROD,
         max_age=60 * 60 * 24 * 30,
     )
@@ -103,7 +105,7 @@ def logout(response: Response, session_token: str | None = Cookie(default=None))
         key="session_token",
         path="/",
         httponly=True,
-        samesite="none" if IS_PROD else "lax",
+        samesite="lax",
         secure=IS_PROD,
     )
     return {"message": "Logged out"}
@@ -141,3 +143,7 @@ def delete_user(user_id: int, user=Depends(get_current_user)):
         conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
         conn.commit()
     return {"message": f"User {user_id} removed"}
+
+FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
+if FRONTEND_DIST.exists():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
