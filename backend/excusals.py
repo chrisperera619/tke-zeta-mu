@@ -1,0 +1,146 @@
+"""Excusal requests for house meetings, rituals and work parties.
+
+A request is for a date, not for an event, so it can be sent before the event is on the site.
+"""
+from datetime import date
+from typing import Literal
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from attendance_points import TODAY
+from auth import get_current_user, require_admin
+from database import get_db
+from excusal_rules import apply_excusals, lock_excusals, undo_excusal
+from points import GONE, brother_names, insert, log
+from points_import import normalize
+
+router = APIRouter(prefix="/api/excusals")
+
+Kind = Literal["house_meeting", "work_party"]
+MAX_DAYS_AWAY = 366
+
+
+class ExcusalIn(BaseModel):
+    brother_id: int
+    type: Literal["HM", "R", "WP"]
+    held_on: date
+    reason: str = Field(min_length=3, max_length=1000, pattern=r"\S")
+
+
+class DecisionIn(BaseModel):
+    status: Literal["approved", "denied"]
+
+
+def describe(conn, excusal):
+    label = conn.execute(
+        "SELECT label FROM attendance_rules WHERE type = %s", (excusal["type"],)).fetchone()["label"]
+    day = excusal["held_on"]
+    return f"{label} {day.month}/{day.day}/{day.year}"
+
+
+def likely_brother(user, brothers, own):
+    """Guess who on the brother list this account belongs to, to fill in the form."""
+    name = normalize(user["name"])
+    matches = [b["id"] for b in brothers
+               if normalize(f"{b['first_name']} {b['last_name'].split(' (')[0]}") == name]
+    if len(matches) == 1:
+        return matches[0]
+    return own[0]["brother_id"] if own else None
+
+
+@router.get("/waiting")
+def get_waiting(user=Depends(require_admin)):
+    """How many requests need a decision on each page, for the pop-up."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT r.kind, count(*) AS waiting, max(e.id) AS newest
+            FROM excusals e JOIN attendance_rules r ON r.type = e.type
+            WHERE e.status = 'pending' GROUP BY r.kind
+            """).fetchall()
+    return {row["kind"]: {"waiting": row["waiting"], "newest": row["newest"]} for row in rows}
+
+
+@router.get("/{kind}")
+def get_excusals(kind: Kind, user=Depends(get_current_user)):
+    """Members only get their own requests, because reasons can be personal."""
+    query = """
+        SELECT e.id, e.brother_id, b.last_name, b.first_name, e.type, e.held_on, e.reason, e.status,
+               e.submitted_by, e.created_at, e.decided_by,
+               EXISTS (SELECT 1 FROM attendance_sessions s
+                       WHERE s.type = e.type AND s.held_on = e.held_on) AS on_site
+        FROM excusals e
+        JOIN brothers b ON b.id = e.brother_id
+        JOIN attendance_rules r ON r.type = e.type
+        WHERE r.kind = %s"""
+    with get_db() as conn:
+        mine = conn.execute(
+            query + " AND e.user_id = %s ORDER BY e.held_on DESC, e.id DESC", (kind, user["id"])).fetchall()
+        brothers = conn.execute("SELECT id, last_name, first_name FROM brothers").fetchall()
+        own = conn.execute(
+            "SELECT brother_id FROM excusals WHERE user_id = %s ORDER BY id DESC LIMIT 1",
+            (user["id"],)).fetchall()
+        result = {"mine": mine, "me": likely_brother(user, brothers, own)}
+        if user["role"] == "admin":
+            result["waiting"] = conn.execute(
+                query + " AND e.status = 'pending' ORDER BY e.held_on, e.id", (kind,)).fetchall()
+            result["decided"] = conn.execute(
+                query + " AND e.status <> 'pending' ORDER BY e.decided_at DESC LIMIT 200", (kind,)).fetchall()
+    return result
+
+
+@router.post("")
+def submit_excusal(data: ExcusalIn, user=Depends(get_current_user)):
+    try:
+        with get_db() as conn:
+            brother_names(conn, (data.brother_id,))
+            today = conn.execute(f"SELECT {TODAY} AS today").fetchone()["today"]
+            if abs((data.held_on - today).days) > MAX_DAYS_AWAY:
+                raise HTTPException(status_code=400, detail="Check the year on that date.")
+            ident = insert(conn, "excusals", {
+                **data.model_dump(), "reason": data.reason.strip(),
+                "user_id": user["id"], "submitted_by": user["name"],
+            })
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(
+            status_code=400, detail="There's already an excusal for that person on that date.")
+    return {"id": ident}
+
+
+@router.delete("/{ident}")
+def withdraw_excusal(ident: int, user=Depends(get_current_user)):
+    with get_db() as conn:
+        removed = conn.execute(
+            "DELETE FROM excusals WHERE id = %s AND user_id = %s AND status = 'pending'",
+            (ident, user["id"])).rowcount
+        if not removed:
+            raise HTTPException(
+                status_code=400, detail="Only your own excusals that are still waiting can be withdrawn.")
+    return {"id": ident}
+
+
+@router.put("/{ident}/decision")
+def decide_excusal(ident: int, data: DecisionIn, user=Depends(require_admin)):
+    try:
+        with get_db() as conn:
+            lock_excusals(conn)
+            before = conn.execute("SELECT * FROM excusals WHERE id = %s", (ident,)).fetchone()
+            if not before:
+                raise HTTPException(status_code=404, detail=GONE)
+            if before["status"] == data.status:
+                return {"id": ident}
+            conn.execute(
+                "UPDATE excusals SET status = %s, decided_by = %s, decided_at = now() WHERE id = %s",
+                (data.status, user["name"], ident))
+            if data.status == "approved":
+                apply_excusals(conn)
+            elif before["status"] == "approved":
+                undo_excusal(conn, before)
+            name = brother_names(conn, (before["brother_id"],))[before["brother_id"]]
+            log(conn, user, f"Excusal {data.status}: {name}, {describe(conn, before)}")
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(
+            status_code=400, detail="There's a newer excusal for that person on that date. Decide on that one.")
+    return {"id": ident}

@@ -397,6 +397,7 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
         ]
         if data.replace:
             marks = conn.execute("SELECT * FROM attendance_marks").fetchall()
+            excusals = conn.execute("SELECT * FROM excusals ORDER BY id").fetchall()
             conn.execute("DELETE FROM positions")
             conn.execute("DELETE FROM brothers")
             new_ids = {
@@ -416,6 +417,9 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
                     "VALUES (%s, %s, %s, %s)",
                     [(m["session_id"], moved[m["brother_id"]], m["status"], m["no_vote"])
                      for m in marks if m["brother_id"] in moved])
+            for e in excusals:
+                if e["brother_id"] in moved:
+                    insert(conn, "excusals", {**e, "brother_id": moved[e["brother_id"]]})
             for p in positions:
                 insert(conn, "positions", {
                     **p,

@@ -9,6 +9,7 @@ from attendance_import import parse_attendance
 from attendance_points import PENDING, POINTS, TODAY, all_points, attendance_points
 from auth import get_current_user, require_admin
 from database import get_db
+from excusal_rules import apply_excusals, lock_excusals
 from points import GONE, TERM_LABELS, Term, brother_names, insert, log, points_field, update
 from points_calc import TERMS
 from points_import import ImportProblem, normalize
@@ -131,10 +132,13 @@ def get_attendance(kind: Kind, user=Depends(get_current_user)):
 def add_session(data: SessionIn, user=Depends(require_admin)):
     try:
         with get_db() as conn:
+            lock_excusals(conn)
             ident = insert(conn, "attendance_sessions", data.model_dump())
             add_people(conn, ident, False)
             if data.include_new_members:
                 add_people(conn, ident, True)
+            # Excusals can be approved before their event is added.
+            apply_excusals(conn, ident)
             log(conn, user, f"Added {event_name(conn, data.type, data.held_on)}")
     except psycopg.errors.UniqueViolation:
         raise already_exists(data)
@@ -145,6 +149,7 @@ def add_session(data: SessionIn, user=Depends(require_admin)):
 def edit_session(ident: int, data: SessionIn, user=Depends(require_admin)):
     try:
         with get_db() as conn:
+            lock_excusals(conn)
             before = find_session(conn, ident)
             if (before["type"] == "WP") != (data.type == "WP"):
                 raise HTTPException(
@@ -158,6 +163,9 @@ def edit_session(ident: int, data: SessionIn, user=Depends(require_admin)):
                     DELETE FROM attendance_marks WHERE session_id = %s
                         AND brother_id IN (SELECT id FROM brothers WHERE new_member)
                     """, (ident,))
+            moved = (before["type"], before["held_on"]) != (data.type, data.held_on)
+            if moved or (data.include_new_members and not before["include_new_members"]):
+                apply_excusals(conn, ident)
             changes = [f"{key.replace('_', ' ')} {before[key]} → {value}"
                        for key, value in data.model_dump().items() if before[key] != value]
             if changes:
@@ -240,6 +248,7 @@ def import_attendance(kind: Kind, data: ImportIn, user=Depends(require_admin)):
             raise HTTPException(
                 status_code=400,
                 detail="None of those people are on the website yet. Import the master sheet on the Points page first.")
+        lock_excusals(conn)
         before = all_points(conn)
 
         # Everything is saved here, checked against the sheet, then undone if this is a preview.
@@ -271,6 +280,7 @@ def import_attendance(kind: Kind, data: ImportIn, user=Depends(require_admin)):
                         CASE WHEN attendance_marks.status = 'I' AND EXCLUDED.status = 'E'
                              THEN 'I' ELSE EXCLUDED.status END
                     """, rows)
+            apply_excusals(conn, ident)
 
         # The totals typed or imported earlier already include these events, so clear them.
         ids = [p["id"] for p in people]

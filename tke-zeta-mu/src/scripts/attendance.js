@@ -4,6 +4,7 @@ import {
   CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, dialogButtons, dialogError, esc, field, options,
   request as send, showMessage, tabButton,
 } from "./ui.js";
+import { approvalsHtml, excusalFormHtml } from "./excusals.js";
 
 const view = document.getElementById("attendance-view");
 const tabsEl = document.getElementById("attendance-tabs");
@@ -24,6 +25,7 @@ const STATUSES = [
 const STATUS = Object.fromEntries(STATUSES.map(([key, label, active, text]) => [key, { label, active, text }]));
 
 let data = null;
+let excusals = null;
 let tab = "totals";
 let term = null;
 let openId = null; // the event being viewed, if any
@@ -46,7 +48,7 @@ function day(iso, long = false) {
 }
 
 async function refresh() {
-  data = await request("GET", `/${kind}`);
+  [data, excusals] = await Promise.all([request("GET", `/${kind}`), send("GET", `/api/excusals/${kind}`)]);
   const past = data.sessions.filter((s) => s.held_on <= data.today);
   term ??= (past.at(-1) ?? data.sessions[0])?.term ?? "A";
   if (openId && !byId(openId)) openId = null;
@@ -90,10 +92,16 @@ tabsEl.addEventListener("click", (e) => {
 
 function render() {
   const tabs = [["totals", "Totals"], ["events", isParty ? "Work Parties" : "Meetings"]];
-  if (data.can_edit) tabs.push(["settings", "Points &amp; Import"]);
+  tabs.push(["excuse", "Excusal Form"]);
+  if (data.can_edit) {
+    const n = excusals.waiting.length;
+    tabs.push(["approve", `Approve Excusals${n ? ` (${n})` : ""}`], ["settings", "Points &amp; Import"]);
+  }
   tabsEl.innerHTML = tabs.map(([key, label]) => tabButton(key, label, key === tab)).join("");
   if (tab === "totals") renderTotals();
   else if (tab === "settings") renderSettings();
+  else if (tab === "excuse") view.innerHTML = excusalFormHtml({ ...data, excusals, isParty, day });
+  else if (tab === "approve") view.innerHTML = approvalsHtml({ ...data, excusals, isParty, day });
   else if (openId) renderEvent();
   else renderEvents();
 }
@@ -360,9 +368,38 @@ async function checkImport(form) {
   }
 }
 
+/* ---------- Excusals ---------- */
+
+// Layout.astro listens for this to update the pop-up.
+const excusalsChanged = () => window.dispatchEvent(new Event("excusals-changed"));
+
+async function decide(id, status) {
+  await change(() => send("PUT", `/api/excusals/${id}/decision`, { status }),
+    status === "approved" ? "Excusal approved." : "Excusal denied.");
+  excusalsChanged();
+}
+
+// The pop-up's Review link, when it points at the page that's already open.
+document.addEventListener("click", async (e) => {
+  if (!e.target.closest(`[data-review="${kind}"]`) || !data?.can_edit) return;
+  e.preventDefault();
+  if (!leaveEdits()) return;
+  openId = null;
+  tab = "approve";
+  await change(() => {}, "");
+  window.scrollTo(0, 0);
+});
+
 /* ---------- Events ---------- */
 
 const ACTIONS = {
+  "approve-excusal": (id) => decide(id, "approved"),
+  "deny-excusal": (id) => decide(id, "denied"),
+  "withdraw-excusal": async (id) => {
+    if (!confirm("Withdraw this excusal?")) return;
+    await change(() => send("DELETE", `/api/excusals/${id}`), "Excusal withdrawn.");
+    excusalsChanged();
+  },
   "close-dialog": () => dialog.close(),
   "edit-event": (id) => {
     if (unsaved()) return showMessage("Save or undo your attendance changes first.", true);
@@ -471,6 +508,14 @@ view.addEventListener("change", (e) => {
 });
 
 const FORMS = {
+  async excusal(form) {
+    const get = (name) => form.elements.namedItem(name)?.value;
+    await change(() => send("POST", "/api/excusals", {
+      brother_id: Number(get("brother_id")), type: isParty ? "WP" : get("type"),
+      held_on: get("held_on"), reason: get("reason"),
+    }), "Excusal sent. An admin will look at it.");
+    excusalsChanged();
+  },
   async event(form) {
     const get = (name) => form.elements.namedItem(name);
     const body = {
@@ -521,7 +566,12 @@ dialog.addEventListener("submit", runForm);
 
 /* ---------- Start ---------- */
 
-refresh().then(render).catch((error) => {
+refresh().then(() => {
+  // The pop-up links here with #approve.
+  if (location.hash === "#approve" && data.can_edit) tab = "approve";
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  render();
+}).catch((error) => {
   view.innerHTML = "";
   showMessage(error.message, true);
 });

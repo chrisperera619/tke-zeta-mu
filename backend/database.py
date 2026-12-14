@@ -112,6 +112,26 @@ def init_db():
                     PRIMARY KEY (session_id, brother_id)
                 );
 
+                -- applied_to is the event this excusal has already been used for.
+                CREATE TABLE IF NOT EXISTS excusals (
+                    id SERIAL PRIMARY KEY,
+                    brother_id INTEGER NOT NULL REFERENCES brothers(id) ON DELETE CASCADE,
+                    type TEXT NOT NULL REFERENCES attendance_rules(type),
+                    held_on DATE NOT NULL,
+                    reason TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'approved', 'denied')),
+                    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                    submitted_by TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    decided_by TEXT,
+                    decided_at TIMESTAMPTZ,
+                    applied_to INTEGER REFERENCES attendance_sessions(id) ON DELETE SET NULL
+                );
+                -- One open or approved excusal per person per event. A denied one can be sent again.
+                CREATE UNIQUE INDEX IF NOT EXISTS excusals_one_each
+                    ON excusals (brother_id, type, held_on) WHERE status <> 'denied';
+
                 CREATE TABLE IF NOT EXISTS point_entries (
                     brother_id INTEGER NOT NULL REFERENCES brothers(id) ON DELETE CASCADE,
                     term TEXT NOT NULL,

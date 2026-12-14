@@ -6,8 +6,8 @@ const currentPath = Astro.url.pathname.replace(/(.)\/$/, "$1");
 const navLinks = [
   { label: "Home", href: "/" },
   { label: "Points", href: "/points" },
-  { label: "House Meeting Attendance", href: "/attendance" },
-  { label: "Work Party Attendance", href: "/work-party" },
+  { label: "House Meeting", href: "/attendance" },
+  { label: "Work Party", href: "/work-party" },
   { label: "Rush", href: "/rush" },
   { label: "Social", href: "/social" },
 ];
@@ -63,6 +63,13 @@ const navLinks = [
       <main class="flex-1 max-w-5xl w-full mx-auto px-6 py-12">
         <slot />
       </main>
+
+      <!-- Tells admins about excusals waiting for approval. Sits above the attendance page's save bar. -->
+      <div
+        id="excusal-alert"
+        role="status"
+        class="hidden fixed bottom-20 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] bg-zinc-900 border border-amber-500/60 rounded-xl shadow-xl p-4 text-sm"
+      ></div>
 
       <footer class="border-t border-zinc-800 py-6 text-center text-sm text-zinc-500">
         © {new Date().getFullYear()} Tau Kappa Epsilon — Zeta Mu Chapter
@@ -164,6 +171,57 @@ const navLinks = [
         });
       }
 
+      // Pop-up for admins when excusals need a decision. Closing it hides it until a newer one arrives.
+      const alertEl = document.getElementById("excusal-alert");
+      const SEEN = "excusals-seen";
+      let waiting = {};
+
+      function seenExcusals() {
+        try {
+          return JSON.parse(localStorage.getItem(SEEN)) ?? {};
+        } catch {
+          return {};
+        }
+      }
+
+      async function checkExcusals() {
+        if (document.hidden) return;
+        try {
+          const res = await fetch(`${API}/api/excusals/waiting`, { credentials: "include" });
+          if (!res.ok) return;
+          waiting = await res.json();
+        } catch {
+          return; // Try again next time.
+        }
+        const seen = seenExcusals();
+        const pages = [["house_meeting", "/attendance", "House Meeting"], ["work_party", "/work-party", "Work Party"]]
+          .filter(([kind]) => waiting[kind] && waiting[kind].newest > (seen[kind] ?? 0));
+        alertEl.classList.toggle("hidden", !pages.length);
+        const html = !pages.length ? "" : `
+          <div class="flex justify-between items-center gap-3 mb-2">
+            <p class="font-semibold">Excusals to approve</p>
+            <button type="button" data-close-alert class="text-zinc-400 hover:text-zinc-100 text-xs">Close</button>
+          </div>
+          ${pages.map(([kind, href, label]) => `<p class="flex justify-between items-center gap-3 py-1">
+            <span>${label}: ${waiting[kind].waiting} waiting</span>
+            <a href="${href}#approve" data-review="${kind}" class="text-red-400 hover:text-red-300 font-semibold">Review</a></p>`).join("")}`;
+        if (alertEl.innerHTML !== html) alertEl.innerHTML = html;
+      }
+
+      function watchExcusals() {
+        alertEl.addEventListener("click", (e) => {
+          if (!e.target.closest("[data-close-alert]")) return;
+          const seen = seenExcusals();
+          for (const kind in waiting) seen[kind] = waiting[kind].newest;
+          localStorage.setItem(SEEN, JSON.stringify(seen));
+          alertEl.classList.add("hidden");
+        });
+        window.addEventListener("excusals-changed", checkExcusals);
+        document.addEventListener("visibilitychange", checkExcusals);
+        setInterval(checkExcusals, 120000);
+        checkExcusals();
+      }
+
       async function checkAuth() {
         try {
           const res = await fetch(`${API}/api/me`, { credentials: "include" });
@@ -195,6 +253,7 @@ const navLinks = [
               });
               navAuth.appendChild(approveToggle);
               loadUsers(approveToggle, user.id);
+              watchExcusals();
             }
 
             const logoutBtn = document.createElement("button");
