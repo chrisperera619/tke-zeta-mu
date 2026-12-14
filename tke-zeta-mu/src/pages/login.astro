@@ -1,0 +1,103 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+<Layout title="Login | TKE Zeta Mu" requireAuth={false}>
+  <div class="max-w-md mx-auto bg-zinc-900 border border-zinc-800 rounded-xl p-6 space-y-6">
+    <div class="flex border-b border-zinc-800">
+      <button id="tab-login" class="flex-1 pb-3 font-semibold text-red-400 border-b-2 border-red-500">
+        Log In
+      </button>
+      <button id="tab-signup" class="flex-1 pb-3 font-semibold text-zinc-400">
+        Sign Up
+      </button>
+    </div>
+
+    <form id="auth-form" class="space-y-4">
+      <div id="name-field" class="hidden">
+        <label class="block text-sm text-zinc-300 mb-1">Full Name</label>
+        <input id="name" type="text" placeholder="Brother Name"
+          class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+      </div>
+
+      <div>
+        <label class="block text-sm text-zinc-300 mb-1">Email</label>
+        <input id="email" type="email" required placeholder="you@wpi.edu"
+          class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+      </div>
+
+      <div>
+        <label class="block text-sm text-zinc-300 mb-1">Password</label>
+        <input id="password" type="password" required
+          class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+      </div>
+
+      <button id="submit-btn" type="submit"
+        class="w-full bg-red-600 hover:bg-red-500 py-2.5 rounded-lg font-semibold">
+        Log In
+      </button>
+    </form>
+
+    <p id="status-msg" class="text-sm text-center"></p>
+  </div>
+
+  <script>
+    const API = "http://localhost:8000";
+    let mode = "login";
+
+    const tabLogin = document.getElementById("tab-login");
+    const tabSignup = document.getElementById("tab-signup");
+    const nameField = document.getElementById("name-field");
+    const nameInput = document.getElementById("name");
+    const submitBtn = document.getElementById("submit-btn");
+    const statusMsg = document.getElementById("status-msg");
+
+    function setMode(nextMode) {
+      mode = nextMode;
+      statusMsg.textContent = "";
+      const isSignup = mode === "signup";
+      nameField.classList.toggle("hidden", !isSignup);
+      nameInput.required = isSignup;
+      submitBtn.textContent = isSignup ? "Request Account" : "Log In";
+
+      tabLogin.className = isSignup
+        ? "flex-1 pb-3 font-semibold text-zinc-400"
+        : "flex-1 pb-3 font-semibold text-red-400 border-b-2 border-red-500";
+      tabSignup.className = isSignup
+        ? "flex-1 pb-3 font-semibold text-red-400 border-b-2 border-red-500"
+        : "flex-1 pb-3 font-semibold text-zinc-400";
+    }
+
+    tabLogin.addEventListener("click", () => setMode("login"));
+    tabSignup.addEventListener("click", () => setMode("signup"));
+
+    document.getElementById("auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      const body = mode === "signup"
+        ? { name: nameInput.value, email, password }
+        : { email, password };
+
+      const res = await fetch(`${API}/api/${mode}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        statusMsg.className = "text-sm text-center text-red-400";
+        statusMsg.textContent = data.detail || "Something went wrong.";
+        return;
+      }
+
+      statusMsg.className = "text-sm text-center text-emerald-400";
+      statusMsg.textContent = data.message;
+
+      if (mode === "login") {
+        window.location.href = "/";
+      }
+    });
+  </script>
+</Layout>

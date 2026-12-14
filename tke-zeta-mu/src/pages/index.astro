@@ -1,0 +1,39 @@
+---
+import Layout from "../layouts/Layout.astro";
+import eboard from "../data/eboard.json";
+---
+<Layout title="Tau Kappa Epsilon — Zeta Mu">
+  <section class="py-12 text-center space-y-6">
+    <img
+      src="/images/tke-logo.png"
+      alt="Tau Kappa Epsilon Zeta Mu Crest"
+      class="w-32 h-32 mx-auto object-contain"
+    />
+    <div class="space-y-2">
+      <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight">
+        Tau Kappa Epsilon
+      </h1>
+      <p class="text-xl sm:text-2xl font-semibold text-red-500 tracking-wide">
+        Zeta Mu
+      </p>
+    </div>
+    <p class="text-zinc-400 max-w-2xl mx-auto text-lg">
+      Better Men for a Better World.
+    </p>
+  </section>
+
+  <section id="leadership" class="pt-12 border-t border-zinc-800">
+    <h2 class="text-2xl font-bold mb-6">Executive Board</h2>
+    <div class="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
+      {eboard.map((officer) => (
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+          <p class="text-xs uppercase tracking-wider text-red-400 font-semibold">
+            {officer.role}
+          </p>
+          <p class="text-lg font-bold mt-1">{officer.name}</p>
+          <p class="text-sm text-zinc-400">{officer.major}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+</Layout>

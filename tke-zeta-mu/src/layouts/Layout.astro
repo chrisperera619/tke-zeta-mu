@@ -1,0 +1,210 @@
+---
+import "../styles/global.css";
+const { title = "Tau Kappa Epsilon — Zeta Mu", requireAuth = true } = Astro.props;
+const currentPath = Astro.url.pathname;
+
+const navLinks = [
+  { label: "Home", href: "/" },
+  { label: "Points", href: "/points" },
+  { label: "Attendance", href: "/attendance" },
+  { label: "Rush", href: "/rush" },
+  { label: "Social", href: "/social" },
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+  </head>
+  <body
+    data-require-auth={requireAuth ? "true" : "false"}
+    class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col"
+  >
+    <div id="app-shell" class={`flex-1 flex flex-col ${requireAuth ? "invisible" : ""}`}>
+      <header class="border-b border-zinc-800 px-6 py-4 relative">
+        <nav class="max-w-5xl mx-auto flex flex-wrap justify-between items-center gap-4">
+          <a href="/" class="flex items-center gap-3 font-bold text-lg tracking-wide text-red-500">
+            <img src="/images/tke-logo.png" alt="TKE Zeta Mu Logo" class="h-9 w-9 object-contain" />
+            <span>TKE Zeta Mu</span>
+          </a>
+
+          {requireAuth && (
+            <div class="flex flex-wrap items-center gap-6 text-sm font-medium">
+              {navLinks.map((link) => (
+                <a
+                  href={link.href}
+                  class={currentPath === link.href ? "text-red-400" : "hover:text-red-400 text-zinc-300"}
+                >
+                  {link.label}
+                </a>
+              ))}
+
+              <div id="nav-auth" class="flex items-center gap-4"></div>
+            </div>
+          )}
+        </nav>
+
+        <!-- Admin User Management Dropdown -->
+        <div
+          id="approvals-panel"
+          class="hidden absolute right-6 top-16 z-50 w-80 bg-zinc-900 border border-zinc-700 rounded-xl shadow-xl p-4 space-y-3"
+        >
+          <div class="flex justify-between items-center border-b border-zinc-800 pb-2">
+            <span class="font-semibold text-sm">Manage Users</span>
+            <button id="close-approvals" class="text-zinc-400 hover:text-zinc-100 text-xs">Close</button>
+          </div>
+          <div id="approvals-list" class="space-y-3 text-sm"></div>
+        </div>
+      </header>
+
+      <main class="flex-1 max-w-5xl w-full mx-auto px-6 py-12">
+        <slot />
+      </main>
+
+      <footer class="border-t border-zinc-800 py-6 text-center text-sm text-zinc-500">
+        © {new Date().getFullYear()} Tau Kappa Epsilon — Zeta Mu Chapter
+      </footer>
+    </div>
+
+    <script>
+      const API = "http://localhost:8000";
+      const requireAuth = document.body.dataset.requireAuth === "true";
+      const appShell = document.getElementById("app-shell");
+      const navAuth = document.getElementById("nav-auth");
+      const panel = document.getElementById("approvals-panel");
+      const list = document.getElementById("approvals-list");
+      const closeBtn = document.getElementById("close-approvals");
+
+      closeBtn?.addEventListener("click", () => panel.classList.add("hidden"));
+
+      async function loadUsers(badgeEl, currentUserId) {
+        const res = await fetch(`${API}/api/admin/users`, { credentials: "include" });
+        if (!res.ok) return;
+        const users = await res.json();
+
+        const pending = users.filter((u) => !u.approved);
+        const approved = users.filter((u) => u.approved);
+
+        badgeEl.textContent = pending.length > 0 ? `Users (${pending.length})` : "Users";
+
+        const pendingHtml = pending.length
+          ? pending.map((u) => `
+              <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 gap-2">
+                <div class="min-w-0">
+                  <p class="font-medium text-zinc-100 truncate">${u.name}</p>
+                  <p class="text-xs text-zinc-400 truncate">${u.email}</p>
+                </div>
+                <div class="flex gap-1.5 shrink-0">
+                  <button data-id="${u.id}" class="quick-approve bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 rounded text-xs font-semibold">
+                    Approve
+                  </button>
+                  <button data-id="${u.id}" data-name="${u.name}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold">
+                    Reject
+                  </button>
+                </div>
+              </div>
+            `).join("")
+          : `<p class="text-xs text-zinc-500">No pending requests.</p>`;
+
+        const approvedHtml = approved.map((u) => `
+          <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 gap-2">
+            <div class="min-w-0">
+              <p class="font-medium text-zinc-100 truncate">
+                ${u.name} ${u.role === "admin" ? '<span class="text-xs text-red-400">(Admin)</span>' : ""}
+              </p>
+              <p class="text-xs text-zinc-400 truncate">${u.email}</p>
+            </div>
+            ${u.id !== currentUserId ? `
+              <button data-id="${u.id}" data-name="${u.name}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold shrink-0">
+                Remove
+              </button>
+            ` : ""}
+          </div>
+        `).join("");
+
+        list.innerHTML = `
+          <div class="space-y-2">
+            <p class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Pending (${pending.length})</p>
+            ${pendingHtml}
+          </div>
+          <div class="space-y-2 pt-3 border-t border-zinc-800">
+            <p class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Active Members (${approved.length})</p>
+            <div class="space-y-2 max-h-60 overflow-y-auto">${approvedHtml}</div>
+          </div>
+        `;
+
+        document.querySelectorAll(".quick-approve").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            await fetch(`${API}/api/admin/approve/${btn.dataset.id}`, {
+              method: "POST",
+              credentials: "include",
+            });
+            loadUsers(badgeEl, currentUserId);
+          });
+        });
+
+        document.querySelectorAll(".quick-delete").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            if (!confirm(`Remove ${btn.dataset.name}?`)) return;
+            await fetch(`${API}/api/admin/users/${btn.dataset.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            loadUsers(badgeEl, currentUserId);
+          });
+        });
+      }
+
+      async function checkAuth() {
+        try {
+          const res = await fetch(`${API}/api/me`, { credentials: "include" });
+
+          if (!res.ok) {
+            if (requireAuth) window.location.replace("/login");
+            return;
+          }
+
+          const user = await res.json();
+
+          if (!requireAuth) {
+            window.location.replace("/");
+            return;
+          }
+
+          appShell.classList.remove("invisible");
+
+          if (navAuth) {
+            navAuth.innerHTML = "";
+
+            if (user.role === "admin") {
+              const approveToggle = document.createElement("button");
+              approveToggle.className = "bg-red-600/20 text-red-400 border border-red-500/40 hover:bg-red-600/30 px-3 py-1 rounded-lg text-xs font-semibold";
+              approveToggle.textContent = "Users";
+              approveToggle.addEventListener("click", () => {
+                panel.classList.toggle("hidden");
+                loadUsers(approveToggle, user.id);
+              });
+              navAuth.appendChild(approveToggle);
+              loadUsers(approveToggle, user.id);
+            }
+
+            const logoutBtn = document.createElement("button");
+            logoutBtn.className = "text-zinc-400 hover:text-red-400 text-sm";
+            logoutBtn.textContent = "Log Out";
+            logoutBtn.addEventListener("click", async () => {
+              await fetch(`${API}/api/logout`, { method: "POST", credentials: "include" });
+              window.location.replace("/login");
+            });
+            navAuth.appendChild(logoutBtn);
+          }
+        } catch {
+          if (requireAuth) window.location.replace("/login");
+        }
+      }
+
+      checkAuth();
+    </script>
+  </body>
+</html>

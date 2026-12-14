@@ -1,0 +1,143 @@
+import os
+import secrets
+import psycopg
+from fastapi import FastAPI, HTTPException, Response, Cookie, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from pwdlib import PasswordHash
+from database import get_db, init_db
+
+init_db()
+app = FastAPI()
+password_hash = PasswordHash.recommended()
+
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:4321").rstrip("/")
+IS_PROD = os.getenv("RENDER") is not None
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[FRONTEND_URL],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+class SignUpRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+def get_current_user(session_token: str | None = Cookie(default=None)):
+    if not session_token:
+        raise HTTPException(status_code=401, detail="Not logged in")
+    with get_db() as conn:
+        user = conn.execute(
+            """
+            SELECT u.id, u.name, u.email, u.role, u.approved
+            FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token = %s
+            """,
+            (session_token,),
+        ).fetchone()
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    return user
+
+@app.post("/api/signup")
+def signup(data: SignUpRequest):
+    hashed = password_hash.hash(data.password)
+    try:
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO users (name, email, password_hash) VALUES (%s, %s, %s)",
+                (data.name, data.email.lower().strip(), hashed),
+            )
+            conn.commit()
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    return {"message": "Account created. Waiting for E-Board approval."}
+
+@app.post("/api/login")
+def login(data: LoginRequest, response: Response):
+    with get_db() as conn:
+        user = conn.execute(
+            "SELECT * FROM users WHERE email = %s",
+            (data.email.lower().strip(),),
+        ).fetchone()
+
+        if not user or not password_hash.verify(data.password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Invalid email or password")
+
+        if not user["approved"]:
+            raise HTTPException(status_code=403, detail="Account pending E-Board approval")
+
+        token = secrets.token_urlsafe(32)
+        conn.execute(
+            "INSERT INTO sessions (token, user_id) VALUES (%s, %s)",
+            (token, user["id"]),
+        )
+        conn.commit()
+
+    response.set_cookie(
+        key="session_token",
+        value=token,
+        httponly=True,
+        samesite="none" if IS_PROD else "lax",
+        secure=IS_PROD,
+        max_age=60 * 60 * 24 * 30,
+    )
+    return {"message": "Logged in", "name": user["name"], "role": user["role"]}
+
+@app.post("/api/logout")
+def logout(response: Response, session_token: str | None = Cookie(default=None)):
+    if session_token:
+        with get_db() as conn:
+            conn.execute("DELETE FROM sessions WHERE token = %s", (session_token,))
+            conn.commit()
+    response.delete_cookie(
+        key="session_token",
+        path="/",
+        httponly=True,
+        samesite="none" if IS_PROD else "lax",
+        secure=IS_PROD,
+    )
+    return {"message": "Logged out"}
+
+@app.get("/api/me")
+def me(user=Depends(get_current_user)):
+    return user
+
+@app.get("/api/admin/users")
+def list_all_users(user=Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, name, email, role, approved, created_at FROM users ORDER BY approved ASC, name ASC"
+        ).fetchall()
+    return rows
+
+@app.post("/api/admin/approve/{user_id}")
+def approve_user(user_id: int, user=Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    with get_db() as conn:
+        conn.execute("UPDATE users SET approved = 1 WHERE id = %s", (user_id,))
+        conn.commit()
+    return {"message": f"User {user_id} approved"}
+
+@app.delete("/api/admin/users/{user_id}")
+def delete_user(user_id: int, user=Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    if user_id == user["id"]:
+        raise HTTPException(status_code=400, detail="You cannot remove your own account")
+    with get_db() as conn:
+        conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
+        conn.commit()
+    return {"message": f"User {user_id} removed"}

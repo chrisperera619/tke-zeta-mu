@@ -1,0 +1,3 @@
+fastapi[standard]
+pwdlib[argon2]
+psycopg[binary]

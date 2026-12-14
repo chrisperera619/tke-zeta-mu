@@ -1,0 +1,54 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+<Layout title="Admin | TKE Zeta Mu">
+  <h1 class="text-3xl font-bold mb-2">Pending Approvals</h1>
+  <p class="text-zinc-400 mb-6">Approve new brothers so they can log in and view private pages.</p>
+
+  <div id="pending-list" class="space-y-3 text-zinc-300">Loading...</div>
+
+  <script>
+    const API = "http://localhost:8000";
+    const list = document.getElementById("pending-list");
+
+    async function loadPending() {
+      const res = await fetch(`${API}/api/admin/pending`, { credentials: "include" });
+
+      if (res.status === 401 || res.status === 403) {
+        list.innerHTML = `<p class="text-red-400">Admin access required. <a href="/login" class="underline">Log in here</a>.</p>`;
+        return;
+      }
+
+      const users = await res.json();
+      if (users.length === 0) {
+        list.innerHTML = `<p class="text-zinc-400">No accounts waiting for approval.</p>`;
+        return;
+      }
+
+      list.innerHTML = users.map((u) => `
+        <div class="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+          <div>
+            <p class="font-semibold text-zinc-100">${u.name}</p>
+            <p class="text-sm text-zinc-400">${u.email}</p>
+          </div>
+          <button data-id="${u.id}" class="approve-btn bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-lg text-sm font-semibold">
+            Approve
+          </button>
+        </div>
+      `).join("");
+
+      document.querySelectorAll(".approve-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.getAttribute("data-id");
+          await fetch(`${API}/api/admin/approve/${id}`, {
+            method: "POST",
+            credentials: "include",
+          });
+          loadPending();
+        });
+      });
+    }
+
+    loadPending();
+  </script>
+</Layout>
