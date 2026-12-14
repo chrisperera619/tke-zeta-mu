@@ -121,6 +121,31 @@ function renderTotals() {
   const total = (b, group) => events
     .filter((s) => rule(s.type).category === group)
     .reduce((n, s) => n + (s.marks[b.id]?.points ?? 0), 0);
+  // Why someone is in danger of a strike this term. Excused, IQP, optional events they skipped,
+  // and absences that don't count yet are left out.
+  const strikeReasons = (b) => {
+    const counted = (ritual) => events
+      .filter((s) => (rule(s.type).category === "ritual") === ritual)
+      .filter((s) => {
+        const m = s.marks[b.id];
+        return m && !m.pending && (m.status === "P" || (m.status === "A" && !s.optional));
+      });
+    const isAbsent = (s) => s.marks[b.id].status === "A";
+    const regular = counted(false);
+    const there = regular.filter((s) => !isAbsent(s)).length;
+    const rituals = counted(true).filter(isAbsent).length;
+    return [
+      there * 2 < regular.length && `Went to ${there} of ${regular.length}`,
+      rituals && `Missed ${rituals === 1 ? "a ritual" : `${rituals} rituals`}`,
+    ].filter(Boolean);
+  };
+  const nameCell = (b) => {
+    const reasons = strikeReasons(b);
+    if (!reasons.length) return esc(b.last_name);
+    return `<span class="text-red-400 font-bold">${esc(b.last_name)}</span>
+      <span class="block text-xs font-normal text-red-300">Danger of a strike</span>
+      ${reasons.map((r) => `<span class="block text-xs font-normal text-zinc-400">${r}</span>`).join("")}`;
+  };
   const mark = (m) => {
     if (!m) return "";
     if (m.pending) return `<span class="text-zinc-500" title="Not counted yet">-</span>`;
@@ -130,21 +155,22 @@ function renderTotals() {
   view.innerHTML = `
     <div class="flex flex-wrap items-end gap-x-6 gap-y-3 mb-4">
       <label class="text-sm text-zinc-400">Term<select data-term class="${INPUT} block mt-1">${options(data.terms, term)}</select></label>
-      <p class="text-sm text-zinc-400 pb-2">P present, E excused, IQP away, A absent.</p>
+      <p class="text-sm text-zinc-400 pb-2">P present, E excused, IQP away, A absent.
+        <span class="text-red-400 font-semibold">Red name</span>: in danger of a strike this term for being under 50% attendance${isParty ? "" : " or missing a ritual unexcused"}.</p>
     </div>
     ${events.length ? `<div class="${WRAP} max-h-[75vh] overflow-y-auto"><table class="${TABLE}">
       <thead class="sticky top-0 z-20"><tr><th class="${TH} sticky left-0">Brother</th>
         ${groups.map((g) => `<th class="${TH} text-right">${groupLabel(g)}</th>`).join("")}
         ${events.map((s) => `<th class="${TH} text-center"><button type="button" data-open="${s.id}" class="hover:text-white underline decoration-zinc-600 underline-offset-4">${day(s.held_on)}</button>
           ${isParty ? "" : `<span class="block text-xs font-normal">${s.type === "HM" ? "Meeting" : esc(rule(s.type).label)}</span>`}</th>`).join("")}</tr></thead>
-      <tbody>${people.map((b) => `<tr><td class="${TD} sticky left-0 bg-zinc-950 font-medium">${esc(b.last_name)}</td>
+      <tbody>${people.map((b) => `<tr><td class="${TD} sticky left-0 bg-zinc-950 font-medium">${nameCell(b)}</td>
         ${groups.map((g) => {
           const points = total(b, g);
           return `<td class="${TD} text-right tabular-nums font-bold ${points < 0 ? "text-red-400" : ""}">${points}</td>`;
         }).join("")}
         ${events.map((s) => `<td class="${TD} text-center">${mark(s.marks[b.id])}</td>`).join("")}</tr>`).join("")}</tbody>
     </table></div>
-    <p class="text-sm text-zinc-500 mt-3">These points are part of everyone's total on the Points page.</p>`
+    <p class="text-sm text-zinc-500 mt-3">These points are part of everyone's total on the Points page. Excused and IQP don't count for or against the 50%.</p>`
     : `<p class="${CARD} text-zinc-400">No ${EVENTS} in ${termLabel(term)}.</p>`}`;
 }
 
