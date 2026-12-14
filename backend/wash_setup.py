@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from auth import require_admin
 from database import get_db
 from points import Term, brother_names, delete, insert, log, update
-from wash import bad, check_week, link_account, open_calendar, runs, short
+from wash import bad, check_brothers, check_week, link_account, open_calendar, runs, short
 
 router = APIRouter(prefix="/api/wash")
 
@@ -15,7 +15,6 @@ router = APIRouter(prefix="/api/wash")
 class CalendarIn(BaseModel):
     name: str = Field(min_length=1, max_length=60, pattern=r"\S")
     term: Term
-    new_members: bool = False
     starts_on: date
     ends_on: date
     lunch_days: set[int]
@@ -33,6 +32,15 @@ class AccountIn(BaseModel):
 
 class PeopleIn(BaseModel):
     brother_ids: list[int] = Field(max_length=1000)
+
+
+class Pair(BaseModel):
+    brother_id: int
+    big_id: int | None
+
+
+class PairsIn(BaseModel):
+    pairs: list[Pair] = Field(min_length=1, max_length=1000)
 
 
 class PointsIn(BaseModel):
@@ -70,13 +78,14 @@ def add_calendar(data: CalendarIn, user=Depends(require_admin)):
     with get_db() as conn:
         # Start with the same meal plan as last time.
         last = conn.execute(
-            "SELECT id FROM wash_calendars WHERE new_members = %s ORDER BY starts_on DESC, id DESC LIMIT 1",
-            (data.new_members,)).fetchone()
+            "SELECT id FROM wash_calendars ORDER BY starts_on DESC, id DESC LIMIT 1").fetchone()
         ident = insert(conn, "wash_calendars", values)
         if last:
             conn.execute(
-                "INSERT INTO wash_meal_plan SELECT %s, brother_id FROM wash_meal_plan WHERE calendar_id = %s",
-                (ident, last["id"]))
+                """
+                INSERT INTO wash_meal_plan SELECT %s, p.brother_id FROM wash_meal_plan p
+                JOIN brothers b ON b.id = p.brother_id WHERE p.calendar_id = %s AND NOT b.new_member
+                """, (ident, last["id"]))
         log(conn, user, f"Added Wash/Wait On calendar {values['name']}")
     return {"id": ident}
 
@@ -123,6 +132,7 @@ def set_meal_plan(ident: int, data: PeopleIn, user=Depends(require_admin)):
     with get_db() as conn:
         calendar = open_calendar(conn, ident)
         names = brother_names(conn, data.brother_ids)
+        check_brothers(conn, data.brother_ids)
         before = {r["brother_id"] for r in conn.execute(
             "DELETE FROM wash_meal_plan WHERE calendar_id = %s RETURNING brother_id", (ident,)).fetchall()}
         with conn.cursor() as cur:
@@ -178,6 +188,23 @@ def adjust_points(ident: int, brother_id: int, data: PointsIn, user=Depends(requ
                          (ident, brother_id, data.points))
         log(conn, user, f"{calendar['name']} manual wash/wait on points for {name}: {data.points:+d}")
     return {"ok": True}
+
+
+@router.put("/bigs")
+def set_bigs(data: PairsIn, user=Depends(require_admin)):
+    """Pair new members with their bigs."""
+    with get_db() as conn:
+        names = brother_names(conn, [i for p in data.pairs for i in (p.brother_id, p.big_id)])
+        new = {r["id"] for r in conn.execute("SELECT id FROM brothers WHERE new_member").fetchall()}
+        for pair in data.pairs:
+            if pair.brother_id not in new:
+                raise bad(f"{names[pair.brother_id]} isn't marked as a new member on the Points page.")
+            if pair.big_id in new:
+                raise bad(f"{names[pair.big_id]} is a new member, so they can't be a big.")
+            conn.execute("UPDATE brothers SET big_id = %s WHERE id = %s", (pair.big_id, pair.brother_id))
+        log(conn, user, "Bigs: " + ", ".join(
+            f"{names[p.brother_id]} with {names.get(p.big_id, 'nobody')}" for p in data.pairs))
+    return {"saved": len(data.pairs)}
 
 
 @router.put("/accounts/{user_id}")

@@ -5,12 +5,14 @@ TABLES = """
     ALTER TABLE users ADD COLUMN IF NOT EXISTS brother_id INTEGER REFERENCES brothers(id) ON DELETE SET NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS users_brother_id_key ON users (brother_id);
 
+    -- New members don't sign up. They go along on their big's jobs.
+    ALTER TABLE brothers ADD COLUMN IF NOT EXISTS big_id INTEGER REFERENCES brothers(id) ON DELETE SET NULL;
+
     -- One calendar per term. lunch_days and dinner_days are weekdays with that meal, where 0 is Sunday.
     CREATE TABLE IF NOT EXISTS wash_calendars (
         id SERIAL PRIMARY KEY,
         name TEXT NOT NULL,
         term TEXT NOT NULL,
-        new_members BOOLEAN NOT NULL DEFAULT FALSE,
         starts_on DATE NOT NULL,
         ends_on DATE NOT NULL,
         lunch_days INTEGER[] NOT NULL,

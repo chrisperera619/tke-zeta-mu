@@ -33,12 +33,13 @@ def read_wash(conn):
     """Everything tied to a brother, so importing the master sheet again doesn't lose it."""
     saved = {table: conn.execute(f"SELECT * FROM {table}").fetchall() for table in OWNED}
     accounts = conn.execute("SELECT id, brother_id FROM users WHERE brother_id IS NOT NULL").fetchall()
-    return saved, accounts
+    bigs = conn.execute("SELECT id, big_id FROM brothers WHERE big_id IS NOT NULL").fetchall()
+    return saved, accounts, bigs
 
 
 def restore_wash(conn, before, moved):
     """Put it back under the new ids. moved maps each brother's old id to their new one."""
-    saved, accounts = before
+    saved, accounts, bigs = before
     with conn.cursor() as cur:
         for table, rows in saved.items():
             rows = [{**r, "brother_id": moved[r["brother_id"]]} for r in rows if r["brother_id"] in moved]
@@ -49,3 +50,6 @@ def restore_wash(conn, before, moved):
                     [list(r.values()) for r in rows])
         cur.executemany("UPDATE users SET brother_id = %s WHERE id = %s",
                         [(moved[a["brother_id"]], a["id"]) for a in accounts if a["brother_id"] in moved])
+        cur.executemany("UPDATE brothers SET big_id = %s WHERE id = %s",
+                        [(moved[b["big_id"]], moved[b["id"]]) for b in bigs
+                         if b["id"] in moved and b["big_id"] in moved])

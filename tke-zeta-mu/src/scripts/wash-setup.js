@@ -28,15 +28,29 @@ export function pointsHtml() {
 
 function mealPlanHtml() {
   const { brothers, calendar, meal_plan } = state.data;
-  const group = brothers.filter((b) => b.new_member === calendar.new_members || meal_plan.includes(b.id));
+  const group = brothers.filter((b) => !b.new_member);
+  const on = group.filter((b) => meal_plan.includes(b.id)).length;
   return `<form data-form="meal-plan" class="${CARD} mb-6">
-    <h2 class="mb-1 text-lg font-bold">Meal plan (<span id="plan-count">${meal_plan.length}</span>)</h2>
-    <p class="mb-3 text-sm text-zinc-400">Everyone ticked has to sign up for ${calendar.per_week} a week. Press Save when you're done.</p>
+    <h2 class="mb-1 text-lg font-bold">Meal plan (<span id="plan-count">${on}</span>)</h2>
+    <p class="mb-3 text-sm text-zinc-400">Everyone ticked has to sign up for ${calendar.per_week} a week. New members aren't listed, because they go with their big. Press Save when you're done.</p>
     <div class="mb-4 grid max-h-80 grid-cols-2 gap-1 overflow-y-auto text-sm sm:grid-cols-4">${people(group).map((b) => `<label class="flex items-center gap-2"><input type="checkbox" name="who" value="${b.key}" data-change="plan-count" ${meal_plan.includes(b.key) ? "checked" : ""} class="accent-red-600" />${b.label}</label>`).join("")}</div>
     <details class="mb-4 text-sm"><summary class="cursor-pointer font-semibold">Paste a list of names instead</summary>
       <textarea id="plan-names" rows="4" aria-label="Last names, one per line" placeholder="Copy the Meal Plan Bros column from the sheet and paste it here" class="${INPUT} my-2 block w-full"></textarea>
       ${button("Tick these names", "tick-names")}<p id="plan-missing" role="status" class="mt-2 text-amber-300"></p></details>
     <button class="${PRIMARY}">Save meal plan</button></form>`;
+}
+
+function bigsHtml() {
+  const { brothers } = state.data;
+  const list = people(brothers.filter((b) => !b.new_member));
+  const news = people(brothers.filter((b) => b.new_member));
+  return `<section class="${CARD} mb-6 text-sm"><h2 class="mb-1 text-lg font-bold">New members and their bigs (${news.length})</h2>
+    <p class="mb-3 text-zinc-400">New members do every job their big is on. They don't sign up and don't get points here. ${news.length ? "" : "To add some, tick New member for them on the Points page."}</p>
+    ${news.length ? `<ul class="mb-4 grid gap-2 sm:grid-cols-2">${news.map((b) => `<li class="flex items-center gap-2"><span class="w-32 truncate">${b.label}</span>
+      <select data-change="big" data-person="${b.key}" aria-label="Big for ${b.label}" class="${INPUT} min-w-0 grow py-1!">${options([{ key: "", label: "No big set" }, ...list], person(b.key).big_id ?? "")}</select></li>`).join("")}</ul>
+    <details><summary class="cursor-pointer font-semibold">Paste them from the sheet instead</summary>
+      <textarea id="big-names" rows="4" aria-label="New member and big on each line" placeholder="Copy the New Members and Bigs columns together and paste them here" class="${INPUT} my-2 block w-full"></textarea>
+      ${button("Save these pairs", "paste-bigs")}<p id="big-missing" role="status" class="mt-2 text-amber-300"></p></details>` : ""}</section>`;
 }
 
 function accountsHtml() {
@@ -53,12 +67,12 @@ export function setupHtml() {
   if (!c) return `<section class="${CARD}"><h2 class="mb-2 text-lg font-bold">Start your first term</h2><p class="mb-4 text-sm text-zinc-400">Pick the dates and which days have meals. Then add the people on the meal plan.</p>${button("New term", "new-calendar", PRIMARY)}</section>`;
   const days = (list) => list.map((d) => WEEKDAYS[d].slice(0, 3)).join(", ") || "none";
   return `<section class="${CARD} mb-6 text-sm"><h2 class="mb-2 text-lg font-bold">${esc(c.name)}${c.closed ? " (closed)" : ""}</h2>
-      <p>${shortDay(c.starts_on)} to ${shortDay(c.ends_on)}, for ${c.new_members ? "new members" : "brothers"}. Points go to ${terms.find((t) => t.key === c.term).label}.</p>
+      <p>${shortDay(c.starts_on)} to ${shortDay(c.ends_on)}. Points go to ${terms.find((t) => t.key === c.term).label}.</p>
       <p>Lunch: ${days(c.lunch_days)}. Dinner: ${days(c.dinner_days)}. ${plural(c.people_per_job, "person", "people")} on each job.</p>
       <p>Done ${c.points_done}, solo ${c.points_solo}, missed ${c.points_missed}.</p>
       <div class="mt-4 flex flex-wrap items-center gap-2">${c.closed ? "" : button("Change", "edit-calendar", PLAIN)}${button(c.closed ? "Reopen term" : "Close term", "close-calendar", PLAIN)}${button("New term", "new-calendar", PRIMARY)}
         <span class="ml-auto">${button("Delete term", "delete-calendar", LINK)}</span></div></section>
-    ${c.closed ? "" : mealPlanHtml()}${accountsHtml()}`;
+    ${c.closed ? "" : mealPlanHtml()}${bigsHtml()}${accountsHtml()}`;
 }
 
 function calendarDialog(c) {
@@ -66,12 +80,12 @@ function calendarDialog(c) {
   const numbers = (label, name, value, extra) => field(label, name, value, `type="number" step="1" required ${extra}`);
   const weekdays = (label, name, on) => `<fieldset><legend class="mb-1 text-sm text-zinc-400">${label}</legend><div class="flex flex-wrap gap-3 text-sm">${WEEKDAYS.map((d, i) =>
     `<label class="flex items-center gap-1.5"><input type="checkbox" name="${name}" value="${i}" ${on.includes(i) ? "checked" : ""} class="accent-red-600" />${d.slice(0, 3)}</label>`).join("")}</div></fieldset>`;
-  const v = c ?? { name: "", term: "", new_members: false, starts_on: "", ends_on: "", lunch_days: [1, 2, 3, 4, 5], dinner_days: [0, 1, 2, 3, 4],
+  const v = c ?? { name: "", term: "", starts_on: "", ends_on: "", lunch_days: [1, 2, 3, 4, 5], dinner_days: [0, 1, 2, 3, 4],
     people_per_job: 2, per_week: 1, points_done: 3, points_solo: 6, points_missed: -6 };
   dialogForm("calendar", c ? "Change this term" : "New term", `
     ${field("Name", "name", v.name, 'required maxlength="60" placeholder="C Term"')}
     <div class="grid grid-cols-2 gap-3">${field("First day", "starts_on", v.starts_on, 'type="date" required')}${field("Last day", "ends_on", v.ends_on, 'type="date" required')}
-      ${choice("Points go to", "term", terms, v.term)}${choice("Who it's for", "new_members", [{ key: "false", label: "Brothers" }, { key: "true", label: "New members" }], String(v.new_members))}</div>
+    </div>${choice("Points go to", "term", terms, v.term)}
     ${typed.length ? `<p class="text-xs text-amber-300">${terms.filter((t) => typed.includes(t.key)).map((t) => t.label).join(" and ")} already ${typed.length === 1 ? "has" : "have"} Wash/Waiton points typed in. Points from this calendar are added on top of those.</p>` : ""}
     ${weekdays("Days with lunch", "lunch_days", v.lunch_days)}${weekdays("Days with dinner", "dinner_days", v.dinner_days)}
     <div class="grid grid-cols-2 gap-3">${numbers("People on each job", "people_per_job", v.people_per_job, 'min="1" max="10"')}${numbers("Needed each week", "per_week", v.per_week, 'min="0" max="14"')}</div>
@@ -81,7 +95,23 @@ function calendarDialog(c) {
 const plain = (name) => name.replace(/’/g, "'").trim().toLowerCase();
 const countTicks = () => { document.getElementById("plan-count").textContent = view.querySelectorAll("[name=who]:checked").length; };
 
+const byName = (name) => state.data.brothers.find((b) => plain(b.last_name) === plain(name));
+
 export const setupActions = {
+  async "paste-bigs"() {
+    const pairs = [], missing = [];
+    for (const line of document.getElementById("big-names").value.split(/\r?\n/)) {
+      const [little, big] = line.split("\t").map((name) => name.trim());
+      if (!little || !big || plain(little) === "new members") continue;
+      const [a, b] = [byName(little), byName(big)];
+      if (a?.new_member && b && !b.new_member) pairs.push({ brother_id: a.id, big_id: b.id });
+      else missing.push(`${little} and ${big}`);
+    }
+    if (!pairs.length) throw new Error("No pairs found. Copy both columns together, so each line has a new member and their big, spelled like on the Points page.");
+    await change(() => send("PUT", "/bigs", { pairs }), `Saved ${plural(pairs.length, "pair")}.`);
+    if (missing.length) document.getElementById("big-missing").textContent = `Skipped: ${missing.join(", ")}. Check the spelling, and that the new member is ticked as one on the Points page.`;
+    document.getElementById("big-missing").closest("details").open = missing.length > 0;
+  },
   "new-calendar": () => calendarDialog(),
   "edit-calendar": () => calendarDialog(state.data.calendar),
   async "close-calendar"() {
@@ -97,7 +127,7 @@ export const setupActions = {
   "tick-names"() {
     const missing = [];
     for (const name of readNames(document.getElementById("plan-names").value)) {
-      const found = state.data.brothers.find((b) => plain(b.last_name) === plain(name));
+      const found = byName(name);
       const box = found && view.querySelector(`[name=who][value="${found.id}"]`);
       if (box) box.checked = true;
       else missing.push(name);
@@ -108,6 +138,17 @@ export const setupActions = {
 };
 
 export const setupChanges = {
+  async big(el) {
+    const id = Number(el.dataset.person), big = el.value ? Number(el.value) : null;
+    try {
+      await send("PUT", "/bigs", { pairs: [{ brother_id: id, big_id: big }] });
+    } catch (error) {
+      el.value = person(id).big_id ?? "";
+      throw error;
+    }
+    person(id).big_id = big;
+    showMessage("Saved.");
+  },
   "plan-count": countTicks,
   async manual(el) {
     const points = Number(el.value || 0);
@@ -130,8 +171,7 @@ export const setupChanges = {
 export const setupForms = {
   calendar(form) {
     const data = new FormData(form);
-    const body = { ...values(form), new_members: data.get("new_members") === "true",
-      lunch_days: data.getAll("lunch_days").map(Number), dinner_days: data.getAll("dinner_days").map(Number) };
+    const body = { ...values(form), lunch_days: data.getAll("lunch_days").map(Number), dinner_days: data.getAll("dinner_days").map(Number) };
     const { id } = form.dataset;
     return id ? change(() => send("PUT", `/calendars/${id}`, body))
       : send("POST", "/calendars", body).then((made) => { state.week = null; return change(async () => {}, "Term added. Next, check the meal plan below.", made.id); });

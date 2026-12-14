@@ -1,7 +1,7 @@
 """The Wash/Wait On tab: a calendar of lunch and dinner jobs for each term.
 
 Everyone can see it. Members sign themselves up and say when they've done a job. Admins approve
-that, and can change everything. Setup and the meal plan are in wash_setup.py.
+that, and can change everything. New members go along on their big's jobs instead. Setup and the meal plan are in wash_setup.py.
 """
 import random
 from datetime import date, timedelta
@@ -141,6 +141,14 @@ def add_to_job(conn, calendar, spot, brother_id, **extra):
     return True
 
 
+def check_brothers(conn, ids):
+    """New members only do jobs with their big, so they can't be put on one themselves."""
+    new = conn.execute("SELECT last_name FROM brothers WHERE id = ANY(%s) AND new_member ORDER BY 1",
+                       (list(ids),)).fetchall()
+    if new:
+        raise bad(f"New members do wash and wait on with their big: {', '.join(n['last_name'] for n in new)}.")
+
+
 def describe(spot):
     return f"{spot['meal']} {JOB_LABELS[spot['job']]} {short(spot['day'])}"
 
@@ -202,7 +210,7 @@ def get_wash(calendar: int | None = None, user=Depends(get_current_user)):
     with get_db() as conn:
         me, now = find_brother(conn, user), today(conn)
         brothers = conn.execute(
-            "SELECT id, last_name, first_name, new_member FROM brothers ORDER BY lower(last_name)").fetchall()
+            "SELECT id, last_name, first_name, new_member, big_id FROM brothers ORDER BY lower(last_name)").fetchall()
         calendars = conn.execute("SELECT * FROM wash_calendars ORDER BY starts_on DESC, id DESC").fetchall()
         result = {
             "can_edit": is_admin, "me": me, "today": now, "brothers": brothers,
@@ -220,11 +228,9 @@ def get_wash(calendar: int | None = None, user=Depends(get_current_user)):
         if not calendars:
             return result
 
-        # The one asked for, or the one going on now, starting with the kind this person is in.
-        is_new = any(b["id"] == me and b["new_member"] for b in brothers)
+        # The one asked for, or the one going on now.
         shown = next((c for c in calendars if c["id"] == calendar), None) or min(
-            calendars,
-            key=lambda c: (c["closed"], not c["starts_on"] <= now <= c["ends_on"], c["new_members"] != is_new))
+            calendars, key=lambda c: (c["closed"], not c["starts_on"] <= now <= c["ends_on"]))
 
         def rows(query):
             return conn.execute(query, (shown["id"],)).fetchall()
@@ -250,6 +256,7 @@ def sign_up(ident: int, data: SignUpIn, user=Depends(get_current_user)):
         me = my_brother(conn, user)
         if not me:
             raise bad("Pick your name first.")
+        check_brothers(conn, (me,))
         calendar = open_calendar(conn, ident)
         check_meal(calendar, data)
         if data.day < today(conn):
@@ -343,6 +350,7 @@ def assign_spot(ident: int, data: AssignIn, user=Depends(require_admin)):
         if data.brother_id is not None:
             name = brother_names(conn, (data.brother_id,))[data.brother_id]
             result = f"is {name}"
+            check_brothers(conn, (data.brother_id,))
             if conn.execute(
                     """SELECT 1 FROM wash_spots WHERE calendar_id = %s AND day = %s AND meal = %s AND job = %s
                        AND brother_id = %s""", (*here, data.brother_id)).fetchone():
@@ -362,7 +370,7 @@ def week_needs(conn, calendar, week):
         """
         SELECT p.brother_id, (SELECT count(*) FROM wash_spots w WHERE w.calendar_id = p.calendar_id
                 AND w.brother_id = p.brother_id AND w.day BETWEEN %(week)s::date AND %(week)s::date + 6) AS spots
-        FROM wash_meal_plan p
+        FROM wash_meal_plan p JOIN brothers b ON b.id = p.brother_id AND NOT b.new_member
         WHERE p.calendar_id = %(calendar)s AND NOT EXISTS (
             SELECT 1 FROM wash_week_excusals e
             WHERE e.calendar_id = p.calendar_id AND e.week = %(week)s AND e.brother_id = p.brother_id)
