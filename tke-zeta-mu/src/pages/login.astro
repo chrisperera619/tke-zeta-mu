@@ -1,5 +1,6 @@
 ---
-// Logging in and asking for an account. New accounts wait for an admin to approve them.
+// Logging in and asking for an account. New accounts set up login codes in Microsoft Authenticator, then
+// wait for an admin to approve them.
 import Layout from "../layouts/Layout.astro";
 ---
 <Layout title="Login — TKE Zeta Mu" requireAuth={false}>
@@ -9,7 +10,7 @@ import Layout from "../layouts/Layout.astro";
       <p class="text-sm text-zinc-400">Tau Kappa Epsilon — Zeta Mu Chapter</p>
     </div>
 
-    <div class="grid grid-cols-2 gap-2 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+    <div id="tabs" class="grid grid-cols-2 gap-2 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
       <button id="tab-login" type="button" class="py-2 text-sm font-semibold rounded-lg bg-red-600 text-white">
         Log In
       </button>
@@ -51,8 +52,6 @@ import Layout from "../layouts/Layout.astro";
         />
       </div>
 
-      <p id="auth-message" class="hidden text-sm rounded-lg p-3"></p>
-
       <button
         id="submit-btn"
         type="submit"
@@ -61,6 +60,48 @@ import Layout from "../layouts/Layout.astro";
         Log In
       </button>
     </form>
+
+    <form id="code-form" class="hidden space-y-4">
+      <div id="setup" class="space-y-3 text-sm text-zinc-300">
+        <h2 class="text-lg font-semibold text-zinc-100">Set up login codes</h2>
+        <p class="text-zinc-400">You'll need a code from your phone each time you log in, so a stolen password isn't enough to get into your account.</p>
+        <ol class="list-decimal pl-5 space-y-2">
+          <li>Install <strong class="text-zinc-100">Microsoft Authenticator</strong> from your phone's app store.</li>
+          <li>In the app, tap <strong class="text-zinc-100">+</strong>, then <strong class="text-zinc-100">Other account (Google, Facebook, etc.)</strong>.</li>
+          <li>Scan this code:</li>
+        </ol>
+        <img id="setup-qr" alt="QR code for Microsoft Authenticator. The key below does the same thing." class="mx-auto w-48 h-48 rounded-lg" />
+        <details id="setup-by-hand" class="bg-zinc-950 border border-zinc-800 rounded-lg p-3">
+          <summary class="cursor-pointer py-1 text-zinc-100">On this phone, or can't scan it?</summary>
+          <p class="mt-2 text-zinc-400">In the app, choose <strong class="text-zinc-100">Or enter code manually</strong> and fill in:</p>
+          <p class="mt-2">Account name: <strong id="setup-account" class="text-zinc-100"></strong></p>
+          <p class="mt-1">Secret key: <strong id="setup-key" class="font-mono text-zinc-100 break-all"></strong></p>
+          <button id="copy-key" type="button" class="mt-2 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100">Copy key</button>
+        </details>
+      </div>
+
+      <div class="space-y-1">
+        <label for="code" class="block text-sm font-medium text-zinc-300">6-digit code from Microsoft Authenticator</label>
+        <input
+          id="code"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="7"
+          required
+          placeholder="123456"
+          class="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 text-lg tracking-widest focus:outline-none focus:border-red-500"
+        />
+      </div>
+
+      <button id="code-btn" type="submit" class="w-full py-2.5 rounded-lg bg-red-600 hover:bg-red-500 font-semibold text-white transition disabled:opacity-50">
+        Continue
+      </button>
+      <button id="code-back" type="button" class="w-full py-2 text-sm text-zinc-400 hover:text-zinc-100">Back</button>
+      <p id="lost-phone" class="text-xs text-zinc-500 text-center">Lost your phone? Ask an admin to reset your codes.</p>
+    </form>
+
+    <p id="auth-message" role="alert" class="hidden text-sm rounded-lg p-3"></p>
   </div>
 
   <script>
@@ -76,6 +117,9 @@ import Layout from "../layouts/Layout.astro";
     const submitBtn = document.getElementById("submit-btn");
     const msgEl = document.getElementById("auth-message");
     const form = document.getElementById("auth-form");
+    const codeForm = document.getElementById("code-form");
+    const codeInput = document.getElementById("code");
+    const codeBtn = document.getElementById("code-btn");
 
     // The message above the form: green if it worked, red if it didn't.
     function showMessage(text, isError = false) {
@@ -107,6 +151,92 @@ import Layout from "../layouts/Layout.astro";
     tabLogin.addEventListener("click", () => setMode("login"));
     tabSignup.addEventListener("click", () => setMode("signup"));
 
+    // Send something to the server. Gives back whether it worked, the status and the answer.
+    async function post(endpoint, payload) {
+      const res = await fetch(`${API}${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
+    }
+
+    // Try to log in with what's typed. If the server still needs a code, show that step.
+    async function login(code = "") {
+      const { ok, status, data } = await post("/api/login", {
+        email: emailInput.value, password: passwordInput.value, code,
+      });
+      if (ok && data.step) showCodeStep(data);
+      else if (ok) window.location.replace("/");
+      else if (status === 403 && code) {
+        // The code was right, so all that's left is an admin approving them.
+        showPasswordStep();
+        showMessage("Your login codes are set up. You can log in once an admin approves your account.");
+      } else {
+        showMessage(data.detail || "Something went wrong. Please try again.", true);
+        if (code) codeInput.select();
+      }
+    }
+
+    // Ask for the 6-digit code, with the QR code above it if they haven't set up the app yet.
+    function showCodeStep(data) {
+      const setup = data.step === "setup";
+      document.getElementById("setup").classList.toggle("hidden", !setup);
+      document.getElementById("lost-phone").classList.toggle("hidden", setup);
+      if (setup) {
+        document.getElementById("setup-qr").src = data.qr;
+        document.getElementById("setup-account").textContent = data.account;
+        document.getElementById("setup-key").textContent = data.key;
+        // A phone can't scan its own screen.
+        document.getElementById("setup-by-hand").open = matchMedia("(pointer: coarse)").matches;
+      }
+      document.getElementById("tabs").classList.add("hidden");
+      form.classList.add("hidden");
+      codeForm.classList.remove("hidden");
+      codeInput.value = "";
+      if (!setup) codeInput.focus();
+    }
+
+    // Back to the email and password, without keeping the password or the key around.
+    function showPasswordStep() {
+      codeForm.classList.add("hidden");
+      document.getElementById("tabs").classList.remove("hidden");
+      form.classList.remove("hidden");
+      passwordInput.value = "";
+      document.getElementById("setup-qr").removeAttribute("src");
+      document.getElementById("setup-key").textContent = "";
+      setMode("login");
+    }
+
+    document.getElementById("code-back").addEventListener("click", showPasswordStep);
+
+    document.getElementById("copy-key").addEventListener("click", async (e) => {
+      const button = e.currentTarget;
+      try {
+        await navigator.clipboard.writeText(document.getElementById("setup-key").textContent);
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Couldn't copy. Select the key instead.";
+      }
+      setTimeout(() => { button.textContent = "Copy key"; }, 2000);
+    });
+
+    codeForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      msgEl.className = "hidden";
+      codeBtn.disabled = true;
+      codeBtn.textContent = "Checking...";
+      try {
+        await login(codeInput.value);
+      } catch {
+        showMessage("Could not reach server. If it was asleep, wait 20 seconds and try again.", true);
+      } finally {
+        codeBtn.disabled = false;
+        codeBtn.textContent = "Continue";
+      }
+    });
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       msgEl.className = "hidden";
@@ -114,32 +244,18 @@ import Layout from "../layouts/Layout.astro";
       submitBtn.textContent = mode === "login" ? "Logging in..." : "Submitting...";
 
       try {
-        const endpoint = mode === "login" ? "/api/login" : "/api/signup";
-        const payload =
-          mode === "login"
-            ? { email: emailInput.value, password: passwordInput.value }
-            : { name: nameInput.value, email: emailInput.value, password: passwordInput.value };
-
-        const res = await fetch(`${API}${endpoint}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify(payload),
-        });
-
-        const data = await res.json().catch(() => ({}));
-
-        if (!res.ok) {
-          showMessage(data.detail || "Something went wrong. Please try again.", true);
-          return;
+        if (mode === "signup") {
+          const { ok, data } = await post("/api/signup", {
+            name: nameInput.value, email: emailInput.value, password: passwordInput.value,
+          });
+          if (!ok) {
+            showMessage(data.detail || "Something went wrong. Please try again.", true);
+            return;
+          }
+          setMode("login");
         }
-
-        if (mode === "login") {
-          window.location.replace("/");
-        } else {
-          showMessage(data.message || "Account created. Waiting for E-Board approval.", false);
-          form.reset();
-        }
+        // Right after signing up too, which starts setting up their codes.
+        await login();
       } catch {
         showMessage("Could not reach server. If it was asleep, wait 20 seconds and try again.", true);
       } finally {

@@ -52,7 +52,7 @@ you save changes real data.
 
 ### The first admin
 
-Only an admin can approve accounts, so on an empty database, sign up on the page and then run this once:
+Only an admin can approve accounts, so on an empty database, sign up on the page, set up the login codes, and then run this once:
 
 ```sql
 UPDATE users SET approved = 1, role = 'admin' WHERE email = 'you@example.com';

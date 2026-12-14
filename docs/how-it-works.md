@@ -29,6 +29,7 @@ from the browser.
 | --- | --- |
 | `main.py` | Accounts, logging in, and adding the other files together |
 | `auth.py` | Who is logged in and what they can do |
+| `two_factor.py` | Login codes from Microsoft Authenticator |
 | `database.py` | The connection, and the shared tables |
 | `points.py` | The Points page. Also has `insert`, `update`, `delete` and `log`, which the other files use |
 | `points_calc.py` | The point rules. No database, so they're easy to check |

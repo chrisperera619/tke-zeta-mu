@@ -15,6 +15,20 @@ top of that, set on their People tabs. The code for all of it is in `backend/aut
 A new account can't log in until an admin approves it. Nobody can change their own level, so there's always at least
 one admin left.
 
+## Logging in
+
+- **Wrong passwords or codes:** after 5 in 15 minutes, that email can't log in until some of them are 15 minutes
+  old. The count is kept in memory, so restarting the server clears it.
+- **Login codes:** accounts made since December 2026 also need a 6-digit code from Microsoft Authenticator each time
+  they log in. They set it up right after signing up, by scanning a QR code or typing the key. Other authenticator
+  apps work too. Accounts from before that only need a password.
+- **Lost phone:** an admin presses **Reset codes** in the Users panel. That logs the person out everywhere, and they
+  set up the app again at their next login. Check it's really them asking, because until they finish, the password
+  alone is enough to set up a new phone. Admins can't reset their own.
+
+The code is in `login()` in `backend/main.py` and in `backend/two_factor.py`. The keys behind the codes are in the
+`users` table and aren't scrambled like passwords, because the server needs them to check each code.
+
 ## Positions
 
 | Position | In the code | What it adds |

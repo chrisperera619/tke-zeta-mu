@@ -187,9 +187,14 @@ const navLinks = [
               ` : ""}
             </div>
             ${u.id !== currentUserId ? `
-              <button data-id="${u.id}" data-name="${esc(u.name)}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold shrink-0">
-                Remove
-              </button>
+              <div class="flex flex-col gap-1.5 shrink-0">
+                <button data-id="${u.id}" data-name="${esc(u.name)}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold">
+                  Remove
+                </button>
+                ${u.totp_confirmed ? `<button data-id="${u.id}" data-name="${esc(u.name)}" aria-label="Reset login codes for ${esc(u.name)}" class="reset-codes bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold">
+                  Reset codes
+                </button>` : ""}
+              </div>
             ` : ""}
           </div>
         `).join("");
@@ -258,6 +263,27 @@ const navLinks = [
               return;
             }
             loadUsers(badgeEl, currentUserId);
+          });
+        });
+
+        // For someone who lost their phone.
+        document.querySelectorAll(".reset-codes").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            if (!confirm(`Reset ${btn.dataset.name}'s login codes? Make sure it's really them asking. They'll be logged out, and will set up Microsoft Authenticator again the next time they log in.`)) return;
+            const errorEl = document.getElementById("approvals-error");
+            errorEl.classList.add("hidden");
+            btn.disabled = true;
+            const res = await fetch(`${API}/api/admin/users/${btn.dataset.id}/reset-codes`, {
+              method: "POST",
+              credentials: "include",
+            }).catch(() => null);
+            if (res?.ok) {
+              loadUsers(badgeEl, currentUserId);
+              return;
+            }
+            btn.disabled = false;
+            errorEl.textContent = (await res?.json().catch(() => ({})))?.detail ?? "That didn't save. Try again.";
+            errorEl.classList.remove("hidden");
           });
         });
 

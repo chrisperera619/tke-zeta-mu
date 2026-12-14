@@ -26,7 +26,7 @@ Terms are saved as `A`, `B`, `C`, `D`, and `D_POST` for D Term after housing. We
 
 | Table | What it keeps |
 | --- | --- |
-| `users` | Accounts, access levels, and what they've paid for social. Passwords are only kept scrambled (hashed). |
+| `users` | Accounts, access levels, and what they've paid for social. Passwords are only kept scrambled (hashed). The `totp_` columns are for login codes. |
 | `sessions` | Who is logged in. Deleting a row logs that browser out. |
 
 ## Points

@@ -8,7 +8,7 @@ import secrets
 import psycopg
 from fastapi import FastAPI, HTTPException, Response, Cookie, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pwdlib import PasswordHash
 from attendance import router as attendance_router
 from auth import ROLES, get_current_user, require_admin
@@ -25,6 +25,7 @@ from social import router as social_router
 from social_payments import router as social_payments_router
 from social_setup import router as social_setup_router
 from switches import router as switches_router
+from two_factor import router as two_factor_router, start_setup, use_code
 from wash import router as wash_router
 from wash_setup import router as wash_setup_router
 from pathlib import Path
@@ -55,18 +56,19 @@ class SignUpRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
+    code: str = Field(default="", max_length=20)
 
 class RoleRequest(BaseModel):
     role: Literal["new_member", "member", "work_party", "admin"]
 
 @app.post("/api/signup")
 def signup(data: SignUpRequest):
-    """Make an account. It can't log in until an admin approves it."""
+    """Make an account. It can't log in until an admin approves it, and it needs a login code every time."""
     hashed = password_hash.hash(data.password)
     try:
         with get_db() as conn:
             conn.execute(
-                "INSERT INTO users (name, email, password_hash) VALUES (%s, %s, %s)",
+                "INSERT INTO users (name, email, password_hash, totp_required) VALUES (%s, %s, %s, TRUE)",
                 (data.name, data.email.lower().strip(), hashed),
             )
             conn.commit()
@@ -95,7 +97,11 @@ def record_failure(key):
 
 @app.post("/api/login")
 def login(data: LoginRequest, response: Response):
-    """Check the password and start a session, kept in a cookie the page's scripts can't read for 30 days."""
+    """Check the password and login code, then start a session.
+
+    The session is a cookie that lasts 30 days and that the page's scripts can't read. If the password is
+    right but a code is still needed, this says which step is next instead: "setup" or "code".
+    """
     email = data.email.lower().strip()
     # Before the password check, so the answer is the same whether or not the password is right.
     if is_blocked(email):
@@ -110,6 +116,19 @@ def login(data: LoginRequest, response: Response):
         if not user or not password_hash.verify(data.password, user["password_hash"]):
             record_failure(email)
             raise HTTPException(status_code=401, detail="Invalid email or password")
+
+        if user["totp_required"]:
+            if not user["totp_secret"] or not (user["totp_confirmed"] or data.code):
+                return start_setup(conn, user)
+            if not data.code:
+                return {"step": "code"}
+            # Again, because checking the password is slow and other guesses may have come in meanwhile.
+            if is_blocked(email):
+                raise HTTPException(status_code=429, detail="Too many failed login attempts. Try again in 15 minutes.")
+            if not use_code(conn, user, data.code):
+                record_failure(email)
+                raise HTTPException(status_code=401, detail="That code isn't right, or it was already used. Wait for a new one and try again.")
+        # Only now, so knowing the password doesn't give someone unlimited guesses at the code.
         failures.pop(email, None)
 
         if not user["approved"]:
@@ -160,7 +179,7 @@ def list_all_users(user=Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Admin access required")
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT id, name, email, role, social_role, approved, created_at FROM users ORDER BY approved ASC, name ASC"
+            "SELECT id, name, email, role, social_role, approved, created_at, totp_confirmed FROM users ORDER BY approved ASC, name ASC"
         ).fetchall()
     return rows
 
@@ -217,6 +236,7 @@ app.include_router(social_setup_router)
 app.include_router(social_router)
 app.include_router(sober_router)
 app.include_router(switches_router)
+app.include_router(two_factor_router)
 app.include_router(wash_router)
 app.include_router(wash_setup_router)
 app.include_router(house_router)

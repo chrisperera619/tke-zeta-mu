@@ -18,14 +18,22 @@ In `backend/main.py`.
 
 | Address | Who | What it does |
 | --- | --- | --- |
-| `POST /api/signup` | Anyone | Make an account. It can't log in until an admin approves it. |
-| `POST /api/login` | Anyone | Check the password and start a session, kept in a cookie the page's scripts can't read for 30 days. |
+| `POST /api/signup` | Anyone | Make an account. It can't log in until an admin approves it, and it needs a login code every time. |
+| `POST /api/login` | Anyone | Check the password and login code, then start a session. |
 | `POST /api/logout` | Anyone | End this session, and clear the cookie. |
 | `GET /api/me` | Logged in + new members | Who is logged in. Every page asks for this first, to know what to show. |
 | `GET /api/admin/users` | Admin | Every account, with the ones waiting for approval first. Admins only. |
 | `POST /api/admin/approve/{user_id}` | Admin | Let a new account in, as a regular or a new member. Admins only. |
 | `PUT /api/admin/users/{user_id}/role` | Admin | Change someone's website access. Admins only, and never their own. |
 | `DELETE /api/admin/users/{user_id}` | Admin | Delete an account, or turn down a new one. Their place on the brother list stays. Admins only. |
+
+## Login codes
+
+In `backend/two_factor.py`.
+
+| Address | Who | What it does |
+| --- | --- | --- |
+| `POST /api/admin/users/{user_id}/reset-codes` | Admin | For a lost phone: logs them out everywhere, and they set up the app again at their next login. Never your own. |
 
 ## Points
 
