@@ -1,0 +1,50 @@
+"""Turns attendance into points, using the same rules as the chapter's attendance sheets."""
+from points_calc import CATEGORY_KEYS, TERMS
+
+TODAY = "(now() AT TIME ZONE 'America/New_York')::date"
+
+# An absence costs nothing until the day is over, and never does at an optional event.
+# m = attendance_marks, s = attendance_sessions, r = attendance_rules
+PENDING = f"(m.status = 'A' AND NOT s.optional AND s.held_on >= {TODAY})"
+POINTS = f"""
+    CASE WHEN m.status = 'P' THEN COALESCE(s.points_override, r.present)
+         WHEN m.status = 'A' AND NOT s.optional AND s.held_on < {TODAY} THEN r.absent
+         ELSE 0 END"""
+
+
+def attendance_points(conn):
+    """Return {(brother_id, term, category): points} earned through attendance."""
+    rows = conn.execute(
+        f"""
+        SELECT m.brother_id, s.term, r.category, sum({POINTS})::int AS points
+        FROM attendance_marks m
+        JOIN attendance_sessions s ON s.id = m.session_id
+        JOIN attendance_rules r ON r.type = s.type
+        GROUP BY m.brother_id, s.term, r.category
+        """).fetchall()
+    return {(r["brother_id"], r["term"], r["category"]): r["points"] for r in rows}
+
+
+def linked_columns(conn):
+    """The (term, category) pairs that have at least one event on the website."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT s.term, r.category
+        FROM attendance_sessions s JOIN attendance_rules r ON r.type = s.type
+        """).fetchall()
+    found = {(r["term"], r["category"]) for r in rows}
+    return [(term, key) for term, _ in TERMS for key in CATEGORY_KEYS if (term, key) in found]
+
+
+def typed_points(conn):
+    """Return {(brother_id, term, category): points} that an admin typed or imported."""
+    rows = conn.execute("SELECT * FROM point_entries").fetchall()
+    return {(r["brother_id"], r["term"], r["category"]): r["points"] for r in rows}
+
+
+def all_points(conn):
+    """Typed points plus attendance points: what each person's totals are built from."""
+    entries = typed_points(conn)
+    for key, points in attendance_points(conn).items():
+        entries[key] = entries.get(key, 0) + points
+    return entries

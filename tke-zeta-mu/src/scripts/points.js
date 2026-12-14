@@ -1,6 +1,11 @@
 // Points page. Everyone can view; the server rejects changes from non-admins,
 // so hiding the admin tabs here is only for tidiness.
-const API = "/api/points";
+import {
+  CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, dialogButtons, dialogError, esc, field, options,
+  request as send, showMessage, tabButton,
+} from "./ui.js";
+
+const request = (method, path = "", body) => send(method, `/api/points${path}`, body);
 const YEARS = ["Freshman", "Sophomore", "Junior", "Senior"];
 const BREAKDOWN = [
   ["class_points", "Class Points"],
@@ -23,7 +28,6 @@ const BREAKDOWN = [
 
 const view = document.getElementById("points-view");
 const tabsEl = document.getElementById("points-tabs");
-const messageEl = document.getElementById("points-message");
 const dialog = document.getElementById("points-dialog");
 
 let data = null;
@@ -36,48 +40,9 @@ let term = "A";
 let edits = new Map(); // "brotherId:category" -> new value, for the term being edited
 const opened = new Set();
 
-const INPUT = "bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-red-500";
-const PRIMARY = "bg-red-600 hover:bg-red-500 disabled:opacity-50 rounded-lg px-4 py-2 text-sm font-semibold text-white";
-const PLAIN = "bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 rounded-lg px-4 py-2 text-sm font-semibold text-zinc-100";
-const CARD = "bg-zinc-900 border border-zinc-800 rounded-xl p-5";
-const TABLE = "w-full text-sm whitespace-nowrap";
-const WRAP = "overflow-x-auto border border-zinc-800 rounded-xl";
-const TH = "px-3 py-2 text-left font-semibold text-zinc-400 bg-zinc-900";
-const TD = "px-3 py-2 border-t border-zinc-800";
-
-const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-}[c]));
 const byName = (a, b) => a.last_name.localeCompare(b.last_name);
 const brother = (id) => data.brothers.find((b) => b.id === id);
 const tone = (n) => (n < 0 ? "text-red-400" : n === 0 ? "text-zinc-500" : "");
-
-function showMessage(text, isError = false) {
-  messageEl.textContent = text;
-  messageEl.className = !text ? "hidden" : isError
-    ? "mb-4 text-sm rounded-lg p-3 bg-red-950/60 border border-red-800 text-red-300"
-    : "mb-4 text-sm rounded-lg p-3 bg-emerald-950/60 border border-emerald-800 text-emerald-300";
-  if (isError) messageEl.scrollIntoView({ block: "nearest" });
-}
-
-async function request(method, path = "", body) {
-  let res;
-  try {
-    res = await fetch(API + path, {
-      method,
-      credentials: "include",
-      headers: body ? { "Content-Type": "application/json" } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new Error("Could not reach the server. If it was asleep, wait a minute and try again.");
-  }
-  const result = await res.json().catch(() => ({}));
-  if (res.ok) return result;
-  if (res.status === 401) throw new Error("You've been logged out. Log in and try again.");
-  throw new Error(
-    typeof result.detail === "string" ? result.detail : "Some of those values aren't valid. Check them and try again.");
-}
 
 async function refresh() {
   data = await request("GET");
@@ -134,20 +99,13 @@ const VIEWS = {
 };
 
 function render() {
-  tabsEl.innerHTML = tabs().map(([key, label]) => `
-    <button type="button" role="tab" aria-selected="${key === tab}" data-tab="${key}"
-      class="px-3 py-1.5 rounded-lg text-sm font-semibold ${key === tab ? "bg-red-600 text-white" : "bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white"}">
-      ${label}</button>`).join("");
+  tabsEl.innerHTML = tabs().map(([key, label]) => tabButton(key, label, key === tab)).join("");
   VIEWS[tab]();
 }
 
 const empty = () => `<p class="${CARD} text-zinc-400">${data.can_edit
   ? "No brothers yet. Use Settings &amp; Import to bring in the spreadsheet, or add people under Manage Brothers."
   : "No points have been added yet."}</p>`;
-
-function button(text, action, style = PLAIN, attributes = "") {
-  return `<button type="button" data-action="${action}" class="${style}" ${attributes}>${text}</button>`;
-}
 
 /* ---------- Standings ---------- */
 
@@ -388,13 +346,11 @@ function openRoom(id) {
 
 /* ---------- Enter points ---------- */
 
-const options = (list, selected) => list.map((o) =>
-  `<option value="${o.key}" ${o.key === selected ? "selected" : ""}>${o.label}</option>`).join("");
-
 function renderEnter() {
   if (!data.brothers.length) { view.innerHTML = empty(); return; }
   // Same order as the spreadsheet's rows, so a pasted column lines up with the right people.
   const people = [...data.brothers].sort((x, y) => x.id - y.id);
+  const linked = data.categories.filter((c) => data.linked.includes(`${term}:${c.key}`)).map((c) => c.label);
   view.innerHTML = `
     <div class="flex flex-wrap items-end gap-3 mb-6">
       <label class="text-sm text-zinc-400">Term<select data-term class="${INPUT} block mt-1">${options(data.terms, term)}</select></label>
@@ -412,6 +368,7 @@ function renderEnter() {
         <button class="${PRIMARY}">Add points</button>
       </form></details>
     <p class="text-sm text-zinc-400 mb-3">Each box is the total for the term. You can paste a whole column copied from a spreadsheet: click the first box and press Ctrl+V. People are in the same order as the imported sheet, with anyone added later at the end, so check the names line up before saving.</p>
+    ${linked.length ? `<p class="text-sm text-zinc-400 mb-3"><b class="text-zinc-100">${linked.join(", ")}</b> fill in from attendance this term. If you change one of those boxes, the difference is kept as a correction and later events still add to it.</p>` : ""}
     <div class="${WRAP} max-h-[70vh] overflow-y-auto"><table class="${TABLE}">
       <thead class="sticky top-0 z-20"><tr><th class="${TH} sticky left-0">Brother</th>${data.categories.map((c) => `<th class="${TH}">${c.label}</th>`).join("")}</tr></thead>
       <tbody>${people.map((b) => `<tr><td class="${TD} sticky left-0 bg-zinc-950 font-medium">${esc(b.last_name)}</td>
@@ -465,24 +422,10 @@ function renderBrothers() {
     ${people.length ? `<div class="${WRAP}"><table class="${TABLE}">
       <thead><tr>${["Last name", "First name", "School year", "Rush class", "Living", "Strikes", "IQP", "FBP's", "Bills", ""].map((h) => `<th class="${TH}">${h || '<span class="sr-only">Edit</span>'}</th>`).join("")}</tr></thead>
       <tbody>${people.map((b) => `<tr><td class="${TD} font-medium">${esc(b.last_name)}</td><td class="${TD}">${esc(b.first_name)}</td>
-        <td class="${TD}">${b.school_year}</td><td class="${TD}">${b.rush_class}</td><td class="${TD}">${b.in_house ? "In house" : ""}</td>
+        <td class="${TD}">${b.school_year}</td><td class="${TD}">${b.rush_class}${b.new_member ? " (new member)" : ""}</td><td class="${TD}">${b.in_house ? "In house" : ""}</td>
         <td class="${TD}">${b.strikes || ""}</td><td class="${TD}">${b.iqp_term ? `${b.iqp_term} Term` : ""}</td>
         <td class="${TD}">${b.fbps || ""}</td><td class="${TD}">${b.bill_payments || ""}</td>
         <td class="${TD}">${button("Edit", "edit-brother", PLAIN, `data-id="${b.id}" aria-label="Edit ${esc(b.last_name)}"`)}</td></tr>`).join("")}</tbody></table></div>` : empty()}`;
-}
-
-function field(label, name, value, attributes = "") {
-  return `<label class="block text-sm text-zinc-400">${label}<input name="${name}" value="${esc(value)}" ${attributes} class="${INPUT} block mt-1 w-full" /></label>`;
-}
-
-function choice(label, name, list, selected) {
-  return `<label class="block text-sm text-zinc-400">${label}<select name="${name}" class="${INPUT} block mt-1 w-full">${options(list, selected)}</select></label>`;
-}
-
-function dialogButtons(deleteAction, id) {
-  return `<p data-dialog-error role="alert" class="hidden text-sm text-red-400"></p>
-    <div class="flex gap-2"><button class="${PRIMARY}">Save</button>${button("Cancel", "close-dialog")}
-    ${deleteAction ? `<span class="ml-auto">${button("Remove", deleteAction, "text-red-400 hover:text-red-300 text-sm font-semibold px-2 py-2", `data-id="${id}"`)}</span>` : ""}</div>`;
 }
 
 function openDialog(html) {
@@ -492,7 +435,7 @@ function openDialog(html) {
 
 function openBrother(id) {
   const b = data.brothers.find((x) => x.id === id) ?? {
-    last_name: "", first_name: "", school_year: "Freshman", rush_class: "Freshman", in_house: false, strikes: 0,
+    last_name: "", first_name: "", school_year: "Freshman", rush_class: "Freshman", in_house: false, new_member: false, strikes: 0,
     fbps: 0, bill_payments: 0, iqp_term: "", iqp_weeks: 0, prev_d_pre: 0, prev_d_post: 0,
   };
   const years = YEARS.map((y) => ({ key: y, label: y }));
@@ -506,6 +449,7 @@ function openBrother(id) {
         ${field("Strikes (100 class points each)", "strikes", b.strikes, `${numeric} min="0" max="100"`)}${field("FBP's", "fbps", b.fbps, numeric)}
         ${field("Bill payment points", "bill_payments", b.bill_payments, numeric)}
         <label class="flex items-center gap-2 text-sm mt-6"><input name="in_house" type="checkbox" ${b.in_house ? "checked" : ""} class="accent-red-600" />Lives in the house</label>
+        <label class="flex items-center gap-2 text-sm col-span-2"><input name="new_member" type="checkbox" ${b.new_member ? "checked" : ""} class="accent-red-600" />New member (only on attendance lists that include new members)</label>
         ${choice("Term on IQP", "iqp_term", [{ key: "", label: "None" }, ...["A", "B", "C", "D"].map((t) => ({ key: t, label: `${t} Term` }))], b.iqp_term)}
         ${field("Weeks gone on IQP", "iqp_weeks", b.iqp_weeks, `${numeric} min="0" max="52"`)}
         ${field("Last year's D Term, before housing", "prev_d_pre", b.prev_d_pre, numeric)}${field("Last year's D Term, after housing", "prev_d_post", b.prev_d_post, numeric)}
@@ -534,7 +478,7 @@ function renderSettings() {
     </form>
     <form data-form="import" class="${CARD} space-y-4">
       <h2 class="text-lg font-bold">Import from the spreadsheet</h2>
-      <p class="text-sm text-zinc-400">In the Master Point System sheet, open the <b>Inputs</b> tab, click any cell, press Ctrl+A, then Ctrl+C, and paste below. Checking doesn't change anything.</p>
+      <p class="text-sm text-zinc-400">In the Master Point System sheet, open the <b>Inputs</b> tab, click the empty square above row 1 and left of column A to select everything, press Ctrl+C, and paste below. Checking doesn't change anything.</p>
       <label class="block text-sm text-zinc-400">Inputs tab<textarea name="inputs" required rows="5" wrap="off" class="${INPUT} block mt-1 w-full font-mono text-xs"></textarea></label>
       <label class="block text-sm text-zinc-400">Housing Selection tab (optional)<textarea name="housing" rows="3" wrap="off" class="${INPUT} block mt-1 w-full font-mono text-xs"></textarea></label>
       <button class="${PRIMARY}">Check the paste</button>
@@ -710,9 +654,7 @@ async function submitDialog(form, path, body, success) {
     dialog.close();
     await change(async () => {}, success);
   } catch (error) {
-    const el = form.querySelector("[data-dialog-error]");
-    el.textContent = error.message;
-    el.classList.remove("hidden");
+    dialogError(form, error.message);
   } finally {
     save.disabled = false;
   }
@@ -723,6 +665,7 @@ const FORMS = {
     const body = Object.fromEntries(new FormData(form));
     for (const key of ["strikes", "fbps", "bill_payments", "iqp_weeks", "prev_d_pre", "prev_d_post"]) body[key] = Number(body[key]);
     body.in_house = form.in_house.checked;
+    body.new_member = form.new_member.checked;
     return submitDialog(form, "/brothers", body, `Saved ${body.last_name}.`);
   },
   room(form) {

@@ -27,6 +27,15 @@ DEFAULT_ROOMS = [
     ("Small House", "21", 3),
 ]
 
+# type, page it belongs to, points category, label, points present, points absent, order
+DEFAULT_ATTENDANCE_RULES = [
+    ("HM", "house_meeting", "meetings", "House Meeting", 5, -5, 1),
+    ("R", "house_meeting", "ritual", "Ritual", 10, -20, 2),
+    ("TH", "house_meeting", "meetings", "Town Hall", 5, -5, 3),
+    ("O", "house_meeting", "meetings", "Other", 5, -5, 4),
+    ("WP", "work_party", "work_party", "Work Party", 5, -10, 5),
+]
+
 def get_db():
     return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
@@ -67,6 +76,41 @@ def init_db():
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS brothers_last_name_key
                     ON brothers (lower(last_name));
+
+                ALTER TABLE brothers
+                    ADD COLUMN IF NOT EXISTS new_member BOOLEAN NOT NULL DEFAULT FALSE;
+
+                CREATE TABLE IF NOT EXISTS attendance_rules (
+                    type TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    present INTEGER NOT NULL,
+                    absent INTEGER NOT NULL,
+                    position INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS attendance_sessions (
+                    id SERIAL PRIMARY KEY,
+                    type TEXT NOT NULL REFERENCES attendance_rules(type),
+                    held_on DATE NOT NULL,
+                    term TEXT NOT NULL,
+                    optional BOOLEAN NOT NULL DEFAULT FALSE,
+                    points_override INTEGER,
+                    include_new_members BOOLEAN NOT NULL DEFAULT FALSE,
+                    votes_for INTEGER NOT NULL DEFAULT 0,
+                    votes_against INTEGER NOT NULL DEFAULT 0,
+                    votes_abstain INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE (held_on, type)
+                );
+
+                CREATE TABLE IF NOT EXISTS attendance_marks (
+                    session_id INTEGER NOT NULL REFERENCES attendance_sessions(id) ON DELETE CASCADE,
+                    brother_id INTEGER NOT NULL REFERENCES brothers(id) ON DELETE CASCADE,
+                    status TEXT NOT NULL CHECK (status IN ('P', 'E', 'I', 'A')),
+                    no_vote BOOLEAN NOT NULL DEFAULT FALSE,
+                    PRIMARY KEY (session_id, brother_id)
+                );
 
                 CREATE TABLE IF NOT EXISTS point_entries (
                     brother_id INTEGER NOT NULL REFERENCES brothers(id) ON DELETE CASCADE,
@@ -113,6 +157,12 @@ def init_db():
                     action TEXT NOT NULL
                 );
             """)
+            # Points an admin changes later are kept.
+            cur.executemany(
+                """
+                INSERT INTO attendance_rules (type, kind, category, label, present, absent, position)
+                VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
+                """, DEFAULT_ATTENDANCE_RULES)
             # The settings row is only created on the first run, so use it to add the
             # starting rooms once. Rooms an admin deletes later stay deleted.
             cur.execute("INSERT INTO point_settings (id) VALUES (1) ON CONFLICT DO NOTHING")

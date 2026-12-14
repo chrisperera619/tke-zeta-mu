@@ -1,0 +1,530 @@
+// House meeting and work party attendance. Everyone can view; the server rejects
+// changes from non-admins, so hiding the controls here is only for tidiness.
+import {
+  CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, button, choice, dialogButtons, dialogError, esc, field, options,
+  request as send, showMessage, tabButton,
+} from "./ui.js";
+
+const view = document.getElementById("attendance-view");
+const tabsEl = document.getElementById("attendance-tabs");
+const dialog = document.getElementById("attendance-dialog");
+const kind = view.dataset.kind;
+const isParty = kind === "work_party";
+const EVENT = isParty ? "work party" : "meeting";
+const EVENTS = isParty ? "work parties" : "meetings";
+const request = (method, path, body) => send(method, `/api/attendance${path}`, body);
+
+// status, label, selected button style, text color
+const STATUSES = [
+  ["P", "Present", "bg-emerald-600 text-white", "text-emerald-400"],
+  ["E", "Excused", "bg-sky-600 text-white", "text-sky-400"],
+  ["I", "IQP", "bg-amber-500 text-zinc-950", "text-amber-300"],
+  ["A", "Absent", "bg-red-600 text-white", "text-red-400"],
+];
+const STATUS = Object.fromEntries(STATUSES.map(([key, label, active, text]) => [key, { label, active, text }]));
+
+let data = null;
+let tab = "totals";
+let term = null;
+let openId = null; // the event being viewed, if any
+let edits = new Map(); // brother id -> { status, no_vote }
+let votes = {}; // vote counts changed but not saved
+let search = "";
+let pendingImport = null;
+
+const byId = (id) => data.sessions.find((s) => s.id === id);
+const rule = (type) => data.rules.find((r) => r.type === type);
+const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
+const unsaved = () => edits.size > 0 || Object.keys(votes).length > 0;
+const termLabel = (key) => data.terms.find((t) => t.key === key).label;
+
+function day(iso, long = false) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return long
+    ? new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })
+    : `${m}/${d}/${String(y).slice(2)}`;
+}
+
+async function refresh() {
+  data = await request("GET", `/${kind}`);
+  const past = data.sessions.filter((s) => s.held_on <= data.today);
+  term ??= (past.at(-1) ?? data.sessions[0])?.term ?? "A";
+  if (openId && !byId(openId)) openId = null;
+}
+
+// Run a change, reload the numbers, and report the outcome.
+async function change(action, success) {
+  try {
+    await action();
+    await refresh();
+    render();
+    showMessage(success);
+    return true;
+  } catch (error) {
+    showMessage(error.message, true);
+    return false;
+  }
+}
+
+/* ---------- Tabs ---------- */
+
+function leaveEdits() {
+  if (unsaved() && !confirm("You have unsaved attendance. Leave without saving it?")) return false;
+  edits = new Map();
+  votes = {};
+  return true;
+}
+
+window.addEventListener("beforeunload", (e) => {
+  if (unsaved()) e.preventDefault();
+});
+
+tabsEl.addEventListener("click", (e) => {
+  const next = e.target.closest("[data-tab]")?.dataset.tab;
+  if (!next || (next === tab && !openId) || !leaveEdits()) return;
+  tab = next;
+  openId = null;
+  showMessage("");
+  render();
+});
+
+function render() {
+  const tabs = [["totals", "Totals"], ["events", isParty ? "Work Parties" : "Meetings"]];
+  if (data.can_edit) tabs.push(["settings", "Points &amp; Import"]);
+  tabsEl.innerHTML = tabs.map(([key, label]) => tabButton(key, label, key === tab)).join("");
+  if (tab === "totals") renderTotals();
+  else if (tab === "settings") renderSettings();
+  else if (openId) renderEvent();
+  else renderEvents();
+}
+
+const empty = () => `<p class="${CARD} text-zinc-400">No ${EVENTS} yet.${data.can_edit
+  ? ` Add one under ${isParty ? "Work Parties" : "Meetings"}, or bring in the spreadsheet under Points &amp; Import.` : ""}</p>`;
+
+/* ---------- Totals ---------- */
+
+function renderTotals() {
+  if (!data.sessions.length) { view.innerHTML = empty(); return; }
+  const events = data.sessions.filter((s) => s.term === term);
+  // Meetings and ritual are separate columns on the Points page, so total them separately.
+  const groups = [...new Set(events.map((s) => rule(s.type).category))].sort();
+  const groupLabel = (g) => (isParty ? "Points" : g === "ritual" ? "Ritual points" : "Meeting points");
+  const people = data.brothers.filter((b) => events.some((s) => s.marks[b.id]));
+  const summary = (b, group) => {
+    const marks = events.filter((s) => rule(s.type).category === group).map((s) => s.marks[b.id]).filter(Boolean);
+    const gained = marks.filter((m) => m.points > 0).length;
+    const lost = marks.filter((m) => m.points < 0).length;
+    return { points: marks.reduce((n, m) => n + m.points, 0), low: gained + lost > 0 && gained / (gained + lost) < 0.5 };
+  };
+  const mark = (m) => {
+    if (!m) return "";
+    if (m.pending) return `<span class="text-zinc-500" title="Not counted yet">-</span>`;
+    const name = m.status === "I" ? "IQP" : m.status;
+    return `<span class="${STATUS[m.status].text}" title="${STATUS[m.status].label}">${name}${m.points ? ` <span class="tabular-nums">${signed(m.points)}</span>` : ""}</span>`;
+  };
+  view.innerHTML = `
+    <div class="flex flex-wrap items-end gap-x-6 gap-y-3 mb-4">
+      <label class="text-sm text-zinc-400">Term<select data-term class="${INPUT} block mt-1">${options(data.terms, term)}</select></label>
+      <p class="text-sm text-zinc-400 pb-2">P present, E excused, IQP away, A absent. <span class="text-red-400">Under 50%</span> is a possible strike.</p>
+    </div>
+    ${events.length ? `<div class="${WRAP} max-h-[75vh] overflow-y-auto"><table class="${TABLE}">
+      <thead class="sticky top-0 z-20"><tr><th class="${TH} sticky left-0">Brother</th>
+        ${groups.map((g) => `<th class="${TH} text-right">${groupLabel(g)}</th>`).join("")}
+        ${events.map((s) => `<th class="${TH} text-center"><button type="button" data-open="${s.id}" class="hover:text-white underline decoration-zinc-600 underline-offset-4">${day(s.held_on)}</button>
+          ${isParty ? "" : `<span class="block text-xs font-normal">${s.type === "HM" ? "Meeting" : esc(rule(s.type).label)}</span>`}</th>`).join("")}</tr></thead>
+      <tbody>${people.map((b) => `<tr><td class="${TD} sticky left-0 bg-zinc-950 font-medium">${esc(b.last_name)}</td>
+        ${groups.map((g) => {
+          const { points, low } = summary(b, g);
+          return `<td class="${TD} text-right tabular-nums font-bold ${points < 0 ? "text-red-400" : ""}">${low ? `<span class="text-xs font-semibold bg-red-950 text-red-300 rounded px-1.5 py-0.5 mr-2">Under 50%</span>` : ""}${points}</td>`;
+        }).join("")}
+        ${events.map((s) => `<td class="${TD} text-center">${mark(s.marks[b.id])}</td>`).join("")}</tr>`).join("")}</tbody>
+    </table></div>
+    <p class="text-sm text-zinc-500 mt-3">These points are part of everyone's total on the Points page. Excused and IQP don't count for or against the 50%.</p>`
+    : `<p class="${CARD} text-zinc-400">No ${EVENTS} in ${termLabel(term)}.</p>`}`;
+}
+
+/* ---------- List of events ---------- */
+
+function count(session) {
+  const marks = data.brothers.map((b) => edits.get(b.id) ?? session.marks[b.id]).filter((m) => m?.status);
+  const n = (status) => marks.filter((m) => m.status === status).length;
+  return { marks, total: marks.length, P: n("P"), E: n("E"), I: n("I"), A: n("A") };
+}
+const percent = (part, whole) => (whole ? `${((part / whole) * 100).toFixed(0)}%` : "-");
+
+function renderEvents() {
+  view.innerHTML = `
+    ${data.can_edit ? `<div class="mb-4">${button(`New ${EVENT}`, "edit-event", PRIMARY)}</div>` : ""}
+    ${data.sessions.length ? `<div class="${WRAP}"><table class="${TABLE}">
+      <thead><tr><th class="${TH}">Date</th>${isParty ? "" : `<th class="${TH}">Type</th>`}<th class="${TH}">Term</th>
+        ${STATUSES.map(([, label]) => `<th class="${TH} text-right">${label}</th>`).join("")}<th class="${TH} text-right">Attendance</th></tr></thead>
+      <tbody>${[...data.sessions].reverse().map((s) => {
+        const c = count(s);
+        return `<tr><td class="${TD}"><button type="button" data-open="${s.id}" class="font-medium text-zinc-100 hover:text-red-400 underline decoration-zinc-600 underline-offset-4">${day(s.held_on)}</button>
+            ${s.optional ? `<span class="text-zinc-400 ml-2">Optional</span>` : ""}${s.held_on > data.today ? `<span class="text-zinc-400 ml-2">Upcoming</span>` : ""}</td>
+          ${isParty ? "" : `<td class="${TD}">${esc(rule(s.type).label)}</td>`}<td class="${TD}">${termLabel(s.term)}</td>
+          ${STATUSES.map(([key]) => `<td class="${TD} text-right tabular-nums">${c[key]}</td>`).join("")}
+          <td class="${TD} text-right tabular-nums">${percent(c.P, c.total)}</td></tr>`;
+      }).join("")}</tbody></table></div>` : empty()}`;
+}
+
+/* ---------- One event ---------- */
+
+function pointsText(s) {
+  const r = rule(s.type);
+  return `Present ${signed(s.points_override ?? r.present)}, absent ${s.optional ? "0 (optional)" : signed(r.absent)}, excused and IQP 0.`;
+}
+
+function statsHtml(s) {
+  const c = count(s);
+  const tile = (label, value) => `<div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
+    <p class="text-xs text-zinc-400">${label}</p><p class="text-xl font-bold tabular-nums">${value}</p></div>`;
+  return `<div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+    ${STATUSES.map(([key, label]) => tile(label, c[key])).join("")}
+    ${tile("Attendance", percent(c.P, c.total))}${tile("Minus excused", percent(c.P, c.total - c.E - c.I))}</div>`;
+}
+
+function votingHtml(s) {
+  const c = count(s);
+  const barred = c.marks.filter((m) => m.no_vote);
+  const voters = c.P - barred.filter((m) => m.status === "P").length;
+  // Same rule as the sheet: two thirds of the people who can vote and aren't on IQP.
+  const needed = Math.floor((2 / 3) * (c.total - c.I - barred.filter((m) => m.status !== "I").length)) - voters;
+  const vote = (key) => votes[key] ?? s[key];
+  const cast = vote("votes_for") + vote("votes_against") + vote("votes_abstain");
+  const result = (share) => (!cast ? "-" : vote("votes_for") / cast >= share ? "Pass" : "Fail");
+  return `<p>Present and able to vote: <b class="text-zinc-100">${voters}</b>.
+      ${needed > 0 ? `<b class="text-amber-300">${needed} more</b> needed to hold a vote.` : `<b class="text-emerald-400">Enough people to hold a vote.</b>`}</p>
+    <p>Total votes: <b class="text-zinc-100">${cast}</b>. 50/50 vote: <b class="text-zinc-100">${result(1 / 2)}</b>. 2/3 vote: <b class="text-zinc-100">${result(2 / 3)}</b>.</p>`;
+}
+
+function rosterRow(s, b) {
+  const m = edits.get(b.id) ?? s.marks[b.id];
+  if (!m?.status) return "";
+  const name = `<span class="font-medium text-zinc-100">${esc(b.last_name)}</span> <span class="text-zinc-400">${esc(b.first_name)}</span>${b.new_member ? ` <span class="text-xs text-zinc-400">(new member)</span>` : ""}`;
+  if (!data.can_edit) {
+    return `<li class="flex justify-between gap-3 py-2 border-t border-zinc-800"><span>${name}</span><span class="${STATUS[m.status].text}">${STATUS[m.status].label}</span></li>`;
+  }
+  return `<li data-person="${b.id}" class="flex flex-wrap items-center gap-x-4 gap-y-2 py-2 border-t border-zinc-800 ${edits.has(b.id) ? "bg-amber-950/40" : ""}">
+    <span class="grow min-w-40">${name}</span>
+    ${isParty ? "" : `<label class="text-xs text-zinc-400 flex items-center gap-1.5"><input type="checkbox" data-no-vote ${m.no_vote ? "checked" : ""} class="accent-red-600" />Can't vote</label>`}
+    <span role="group" aria-label="${esc(b.last_name)}" class="flex rounded-lg border border-zinc-700 overflow-hidden">
+      ${STATUSES.map(([key, label, active]) => `<button type="button" data-status="${key}" aria-pressed="${m.status === key}"
+        class="px-3 py-1.5 text-xs font-semibold ${m.status === key ? active : "bg-zinc-950 text-zinc-400 hover:text-white"}">${label}</button>`).join("")}</span>
+    <button type="button" data-off-list aria-label="Take ${esc(b.last_name)} off this list" title="Take off this list" class="text-zinc-500 hover:text-red-400 px-1">&times;</button></li>`;
+}
+
+function rosterHtml(s) {
+  const needle = search.trim().toLowerCase();
+  return data.brothers
+    .filter((b) => `${b.first_name} ${b.last_name}`.toLowerCase().includes(needle))
+    .map((b) => rosterRow(s, b)).join("") || `<li class="py-3 text-zinc-400">No one matches.</li>`;
+}
+
+function namesHtml(s) {
+  const list = (label, wanted) => {
+    const names = data.brothers.filter((b) => wanted.includes((edits.get(b.id) ?? s.marks[b.id])?.status)).map((b) => esc(b.last_name));
+    return `<div class="${CARD}"><h3 class="font-semibold mb-1">${label} (${names.length})</h3><p class="text-sm text-zinc-400">${names.join(", ") || "No one"}</p></div>`;
+  };
+  return list("Excused or IQP", ["E", "I"]) + list("Absent", ["A"]);
+}
+
+function addOptions(s) {
+  const off = data.brothers.filter((b) => !(edits.get(b.id) ?? s.marks[b.id])?.status);
+  return `<option value="">Add someone to this list...</option>${off.map((b) => `<option value="${b.id}">${esc(b.last_name)}</option>`).join("")}`;
+}
+
+function renderEvent() {
+  const s = byId(openId);
+  const edit = data.can_edit;
+  view.innerHTML = `
+    <div class="flex flex-wrap items-center gap-3 mb-4">
+      ${button("Back", "back")}
+      <div class="grow"><h2 class="text-xl font-bold text-zinc-100">${esc(rule(s.type).label)}, ${day(s.held_on, true)}</h2>
+        <p class="text-sm text-zinc-400">${termLabel(s.term)}. ${pointsText(s)}${s.held_on >= data.today && !s.optional ? " Absences start counting the day after." : ""}</p></div>
+      ${edit ? button("Edit details", "edit-event", PLAIN, `data-id="${s.id}"`) : ""}
+    </div>
+    <div id="stats" class="mb-4">${statsHtml(s)}</div>
+    ${isParty ? "" : `<section class="${CARD} mb-4 text-sm space-y-2"><h3 class="font-semibold text-base text-zinc-100">Voting</h3>
+      <div id="voting" class="space-y-1">${votingHtml(s)}</div>
+      ${edit ? `<div class="flex flex-wrap gap-3 pt-1">${[["votes_for", "For"], ["votes_against", "Against"], ["votes_abstain", "Abstained"]].map(([key, label]) =>
+        `<label class="text-zinc-400">${label}<input data-vote="${key}" type="number" min="0" max="10000" value="${votes[key] ?? s[key]}" class="${INPUT} block mt-1 w-24" /></label>`).join("")}</div>` : ""}</section>`}
+    <div class="flex flex-wrap gap-3 mb-2">
+      <input data-search type="search" value="${esc(search)}" placeholder="Search names" aria-label="Search names" class="${INPUT}" />
+      ${edit ? `${button("Mark all absent as present", "all-present")}<select data-add aria-label="Add someone to this list" class="${INPUT} text-sm">${addOptions(s)}</select>` : ""}
+    </div>
+    <ul id="roster" class="text-sm">${rosterHtml(s)}</ul>
+    <div id="names" class="grid sm:grid-cols-2 gap-4 my-6">${namesHtml(s)}</div>
+    ${edit ? `<div class="sticky bottom-0 bg-zinc-950 border-t border-zinc-800 py-3 flex flex-wrap items-center gap-3">
+      ${button("Save attendance", "save-roll", PRIMARY)}${button("Undo changes", "undo-roll")}<span id="edit-count" role="status" class="text-sm text-zinc-400"></span></div>` : ""}`;
+  updateEvent();
+}
+
+// Refresh the numbers without redrawing the list, so focus and scrolling stay put.
+function updateEvent() {
+  const s = byId(openId);
+  document.getElementById("stats").innerHTML = statsHtml(s);
+  document.getElementById("names").innerHTML = namesHtml(s);
+  if (!isParty) document.getElementById("voting").innerHTML = votingHtml(s);
+  if (!data.can_edit) return;
+  view.querySelector("[data-add]").innerHTML = addOptions(s);
+  const n = edits.size + (Object.keys(votes).length ? 1 : 0);
+  document.getElementById("edit-count").textContent = n ? `${n} unsaved ${n === 1 ? "change" : "changes"}` : "No unsaved changes";
+  view.querySelector('[data-action="save-roll"]').disabled = !n;
+  view.querySelector('[data-action="undo-roll"]').disabled = !n;
+}
+
+function setMark(id, patch) {
+  const saved = byId(openId).marks[id];
+  const was = { status: saved?.status ?? null, no_vote: saved?.no_vote ?? false };
+  const next = { ...was, ...edits.get(id), ...patch };
+  const same = next.status === was.status && (next.status === null || next.no_vote === was.no_vote);
+  if (same) edits.delete(id);
+  else edits.set(id, next);
+}
+
+function redrawPerson(id, selector) {
+  const row = view.querySelector(`[data-person="${id}"]`);
+  row.outerHTML = rosterRow(byId(openId), data.brothers.find((b) => b.id === id));
+  view.querySelector(`[data-person="${id}"] ${selector}`)?.focus();
+  updateEvent();
+}
+
+function openDetails(id) {
+  const s = data.sessions.find((x) => x.id === id);
+  const last = data.sessions.filter((x) => x.held_on <= data.today).at(-1);
+  const e = s ?? {
+    type: data.rules[0].type, held_on: data.today, term: last?.term ?? "A",
+    optional: false, points_override: null, include_new_members: last?.include_new_members ?? false,
+  };
+  const check = (name, label) => `<label class="flex items-center gap-2 text-sm"><input name="${name}" type="checkbox" ${e[name] ? "checked" : ""} class="accent-red-600" />${label}</label>`;
+  dialog.innerHTML = `
+    <form data-form="event" data-id="${s?.id ?? ""}" class="space-y-4">
+      <h2 class="text-xl font-bold">${s ? `Edit ${EVENT}` : `New ${EVENT}`}</h2>
+      <div class="grid grid-cols-2 gap-3">
+        ${field("Date", "held_on", e.held_on, 'type="date" required')}
+        ${choice("Term", "term", data.terms, e.term)}
+        ${isParty ? "" : choice("Type", "type", data.rules.map((r) => ({ key: r.type, label: esc(r.label) })), e.type)}
+        ${field("Points for being there", "points_override", e.points_override ?? "", 'type="number" step="1" min="-100000" max="100000" placeholder="Usual points"')}
+      </div>
+      ${check("include_new_members", "Include new members")}
+      ${check("optional", "Optional (no points lost for missing it)")}
+      <p class="text-xs text-zinc-400">${s ? "Turning off new members takes them off this list." : "Everyone starts as absent, then you mark who is there. Absences start counting the day after."}</p>
+      ${dialogButtons(s && "delete-event", s?.id)}
+    </form>`;
+  dialog.showModal();
+}
+
+/* ---------- Points and import ---------- */
+
+function renderSettings() {
+  const sheet = isParty
+    ? "In the <b>Work Party Attendance and Jobs</b> sheet, open the <b>Calculations</b> tab"
+    : "In the <b>Attendance</b> sheet, open the <b>Point Count</b> tab";
+  view.innerHTML = `
+    <form data-form="rules" class="${CARD} space-y-4 mb-6">
+      <h2 class="text-lg font-bold">Points</h2>
+      <p class="text-sm text-zinc-400">Changing these updates every ${EVENT} this year, including past ones.</p>
+      ${data.rules.map((r) => `<fieldset data-rule="${r.type}" class="grid grid-cols-2 gap-3 max-w-md"><legend class="font-medium mb-1">${esc(r.label)}</legend>
+        ${field("Present", "present", r.present, 'type="number" step="1" required')}${field("Absent", "absent", r.absent, 'type="number" step="1" required')}</fieldset>`).join("")}
+      <button class="${PRIMARY}">Save points</button>
+    </form>
+    <form data-form="import" class="${CARD} space-y-4">
+      <h2 class="text-lg font-bold">Import from the spreadsheet</h2>
+      <p class="text-sm text-zinc-400">${sheet}, click the empty square above row 1 and left of column A to select everything, press Ctrl+C, and paste below. Checking doesn't change anything.</p>
+      <label class="block text-sm text-zinc-400">${isParty ? "Calculations" : "Point Count"} tab<textarea name="text" required rows="5" wrap="off" class="${INPUT} block mt-1 w-full font-mono text-xs"></textarea></label>
+      <button class="${PRIMARY}">Check the paste</button>
+      <div id="import-result" role="status"></div>
+    </form>`;
+}
+
+async function checkImport(form) {
+  const out = document.getElementById("import-result");
+  const body = { text: form.text.value };
+  pendingImport = null;
+  out.innerHTML = `<p class="text-sm text-zinc-400">Checking...</p>`;
+  try {
+    const r = await request("POST", `/${kind}/import`, body);
+    pendingImport = body;
+    out.innerHTML = `
+      <div class="border-t border-zinc-800 pt-4 space-y-3 text-sm">
+        <p>Found <b>${r.events}</b> ${EVENTS} and <b>${r.people}</b> people.</p>
+        ${r.mismatches.length ? `<div class="text-amber-300"><p>${r.mismatches.length} totals don't match the sheet:</p><ul class="list-disc ml-5">${r.mismatches.slice(0, 20).map((m) => `<li>${esc(m.name)}, ${esc(m.what)}: sheet ${m.sheet}, website ${m.site}</li>`).join("")}</ul></div>`
+          : `<p class="text-emerald-300">Every total matches the sheet.</p>`}
+        ${r.missing.length ? `<p class="text-amber-300">Skipped because they aren't on the website: ${r.missing.map(esc).join(", ")}. Make the spelling match, or add them on the Points page, then check the paste again.</p>` : ""}
+        ${r.new_members.length ? `<p>These ${r.new_members.length} weren't on every list, so they'll be marked as new members: ${r.new_members.map(esc).join(", ")}.</p>` : ""}
+        <p>${r.changed ? `Importing changes the points of <b>${r.changed}</b> people on the Points page.` : "No one's points will change."}
+          It replaces attendance for the dates in the sheet, along with any points typed in for ${isParty ? "work parties" : "meetings and ritual"} in those terms. Other dates stay as they are.</p>
+        <p class="text-zinc-400">This tab of the sheet doesn't say who was on IQP and who was excused, so both come in as Excused. Points are the same.</p>
+        ${button(`Import ${r.events} ${EVENTS}`, "run-import", PRIMARY)}
+      </div>`;
+  } catch (error) {
+    out.innerHTML = `<p class="text-sm text-red-400">${esc(error.message)}</p>`;
+  }
+}
+
+/* ---------- Events ---------- */
+
+const ACTIONS = {
+  "close-dialog": () => dialog.close(),
+  "edit-event": (id) => {
+    if (unsaved()) return showMessage("Save or undo your attendance changes first.", true);
+    openDetails(id);
+  },
+  back: () => {
+    if (!leaveEdits()) return;
+    openId = null;
+    showMessage("");
+    render();
+  },
+  "all-present": () => {
+    const s = byId(openId);
+    for (const b of data.brothers) {
+      if ((edits.get(b.id) ?? s.marks[b.id])?.status === "A") setMark(b.id, { status: "P" });
+    }
+    document.getElementById("roster").innerHTML = rosterHtml(s);
+  },
+  "undo-roll": () => {
+    edits = new Map();
+    votes = {};
+    renderEvent();
+  },
+  "save-roll": () => {
+    const marks = [...edits].map(([brother_id, m]) => ({ brother_id, ...m }));
+    return change(async () => {
+      await request("PUT", `/sessions/${openId}/roll`, { marks, ...votes });
+      edits = new Map();
+      votes = {};
+    }, "Attendance saved. Points are updated.");
+  },
+  "delete-event": (id) => {
+    if (!confirm(`Remove the ${EVENT} on ${day(byId(id).held_on)} and its attendance? Its points go away too. This can't be undone.`)) return;
+    dialog.close();
+    return change(() => request("DELETE", `/sessions/${id}`), `Removed the ${EVENT}.`);
+  },
+  "run-import": () => pendingImport && change(async () => {
+    await request("POST", `/${kind}/import`, { ...pendingImport, replace: true });
+    pendingImport = null;
+    tab = "totals";
+    term = null;
+  }, "Import finished. Points are updated."),
+};
+
+async function runAction(e) {
+  const target = e.target.closest("[data-action]");
+  if (!target) return;
+  target.disabled = true;
+  try {
+    await ACTIONS[target.dataset.action](target.dataset.id ? Number(target.dataset.id) : undefined);
+  } finally {
+    target.disabled = false;
+    if (document.getElementById("roster")) updateEvent();
+  }
+}
+view.addEventListener("click", runAction);
+dialog.addEventListener("click", runAction);
+
+view.addEventListener("click", (e) => {
+  const open = e.target.closest("[data-open]");
+  const status = e.target.closest("[data-status]");
+  const off = e.target.closest("[data-off-list]");
+  if (open) {
+    openId = Number(open.dataset.open);
+    tab = "events";
+    search = "";
+    showMessage("");
+    render();
+    window.scrollTo(0, 0);
+  } else if (status || off) {
+    const id = Number(e.target.closest("[data-person]").dataset.person);
+    setMark(id, { status: status ? status.dataset.status : null });
+    redrawPerson(id, status ? `[data-status="${status.dataset.status}"]` : "button");
+  }
+});
+
+view.addEventListener("input", (e) => {
+  if (e.target.matches("[data-search]")) {
+    search = e.target.value;
+    document.getElementById("roster").innerHTML = rosterHtml(byId(openId));
+  } else if (e.target.matches("[data-vote]")) {
+    const key = e.target.dataset.vote;
+    const value = Math.min(10000, Math.max(0, Math.round(Number(e.target.value) || 0)));
+    if (value === byId(openId)[key]) delete votes[key];
+    else votes[key] = value;
+    updateEvent();
+  } else if (e.target.closest('[data-form="import"]') && pendingImport) {
+    pendingImport = null;
+    document.getElementById("import-result").innerHTML = `<p class="text-sm text-zinc-400">The paste changed. Check it again before importing.</p>`;
+  }
+});
+
+view.addEventListener("change", (e) => {
+  if (e.target.matches("[data-term]")) {
+    term = e.target.value;
+    renderTotals();
+  } else if (e.target.matches("[data-no-vote]")) {
+    const id = Number(e.target.closest("[data-person]").dataset.person);
+    setMark(id, { no_vote: e.target.checked });
+    redrawPerson(id, "[data-no-vote]");
+  } else if (e.target.matches("[data-add]") && e.target.value) {
+    setMark(Number(e.target.value), { status: "P" });
+    document.getElementById("roster").innerHTML = rosterHtml(byId(openId));
+    updateEvent();
+  }
+});
+
+const FORMS = {
+  async event(form) {
+    const get = (name) => form.elements.namedItem(name);
+    const body = {
+      type: get("type")?.value ?? data.rules[0].type,
+      held_on: get("held_on").value,
+      term: get("term").value,
+      points_override: get("points_override").value === "" ? null : Number(get("points_override").value),
+      include_new_members: get("include_new_members").checked,
+      optional: get("optional").checked,
+    };
+    const id = form.dataset.id;
+    try {
+      const saved = await request(id ? "PUT" : "POST", id ? `/sessions/${id}` : "/sessions", body);
+      dialog.close();
+      await change(async () => {
+        await refresh();
+        openId = saved.id;
+        tab = "events";
+      }, id ? "Saved." : "Added. Now mark who is here.");
+    } catch (error) {
+      dialogError(form, error.message);
+    }
+  },
+  rules: (form) => change(() => request("PUT", "/rules", {
+    rules: [...form.querySelectorAll("[data-rule]")].map((set) => ({
+      type: set.dataset.rule,
+      present: Number(set.querySelector('[name="present"]').value),
+      absent: Number(set.querySelector('[name="absent"]').value),
+    })),
+  }), "Points saved."),
+  import: checkImport,
+};
+
+async function runForm(e) {
+  const run = FORMS[e.target.dataset.form];
+  if (!run) return;
+  e.preventDefault();
+  const submit = e.target.querySelector("button:not([type])");
+  submit.disabled = true;
+  try {
+    await run(e.target);
+  } finally {
+    submit.disabled = false;
+  }
+}
+view.addEventListener("submit", runForm);
+dialog.addEventListener("submit", runForm);
+
+/* ---------- Start ---------- */
+
+refresh().then(render).catch((error) => {
+  view.innerHTML = "";
+  showMessage(error.message, true);
+});

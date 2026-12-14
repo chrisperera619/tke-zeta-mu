@@ -43,8 +43,8 @@ def parse_inputs(text):
         (i for i, row in enumerate(grid) if "Last Name" in row and "A-Total" in row), None)
     if header_at is None:
         raise ImportProblem(
-            "Could not find the column headings. Open the Inputs tab, select everything "
-            "with Ctrl+A, copy it, and paste it here.")
+            "Could not find the column headings. Open the Inputs tab, click the empty square above "
+            "row 1 and left of column A to select everything, copy it, and paste it here.")
     header = grid[header_at]
 
     def column(name, after=0):

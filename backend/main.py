@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException, Response, Cookie, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from pwdlib import PasswordHash
+from attendance import router as attendance_router
 from auth import get_current_user
 from database import get_db, init_db
 from points import router as points_router
@@ -130,6 +131,7 @@ def delete_user(user_id: int, user=Depends(get_current_user)):
     return {"message": f"User {user_id} removed"}
 
 app.include_router(points_router)
+app.include_router(attendance_router)
 
 # The Astro site lives in ../tke-zeta-mu and builds to ../tke-zeta-mu/dist.
 # Override with FRONTEND_DIST if the build output is placed elsewhere.

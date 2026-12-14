@@ -1,12 +1,13 @@
 ---
 import "../styles/global.css";
 const { title = "Tau Kappa Epsilon — Zeta Mu", requireAuth = true } = Astro.props;
-const currentPath = Astro.url.pathname;
+const currentPath = Astro.url.pathname.replace(/(.)\/$/, "$1");
 
 const navLinks = [
   { label: "Home", href: "/" },
   { label: "Points", href: "/points" },
-  { label: "Attendance", href: "/attendance" },
+  { label: "House Meeting Attendance", href: "/attendance" },
+  { label: "Work Party Attendance", href: "/work-party" },
   { label: "Rush", href: "/rush" },
   { label: "Social", href: "/social" },
 ];

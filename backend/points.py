@@ -4,10 +4,11 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from attendance_points import all_points, attendance_points, linked_columns, typed_points
 from auth import get_current_user, require_admin
 from database import get_db
 from points_calc import CATEGORIES, TERMS, compute
-from points_import import ImportProblem, parse_housing, parse_inputs
+from points_import import ImportProblem, normalize, parse_housing, parse_inputs
 
 # Any logged-in member can read. Every route that changes something uses require_admin.
 router = APIRouter(prefix="/api/points")
@@ -37,6 +38,7 @@ class BrotherIn(BaseModel):
     school_year: Year
     rush_class: Year
     in_house: bool = False
+    new_member: bool = False
     bill_payments: int = points_field(default=0)
     fbps: int = points_field(default=0)
     strikes: int = Field(default=0, ge=0, le=100)
@@ -149,17 +151,18 @@ def duplicate_name(name):
 def get_points(user=Depends(get_current_user)):
     with get_db() as conn:
         brothers = conn.execute("SELECT * FROM brothers").fetchall()
-        rows = conn.execute("SELECT * FROM point_entries").fetchall()
+        entries = all_points(conn)
+        linked = linked_columns(conn)
         positions = conn.execute("SELECT * FROM positions ORDER BY id").fetchall()
         settings = conn.execute("SELECT * FROM point_settings WHERE id = 1").fetchone()
         rooms = conn.execute("SELECT * FROM rooms ORDER BY id").fetchall()
         assigned = conn.execute("SELECT * FROM room_assignments").fetchall()
-    entries = {(r["brother_id"], r["term"], r["category"]): r["points"] for r in rows}
     return {
         "can_edit": user["role"] == "admin",
         "categories": [{"key": key, "label": label} for key, label in CATEGORIES],
         "terms": [{"key": key, "label": label} for key, label in TERMS],
         "brothers": compute(brothers, entries, positions, settings),
+        "linked": [f"{term}:{category}" for term, category in linked],
         "positions": positions,
         "settings": settings,
         "rooms": rooms,
@@ -209,13 +212,10 @@ def remove_brother(ident: int, user=Depends(require_admin)):
 
 @router.put("/entries")
 def set_entries(data: EntriesIn, user=Depends(require_admin)):
+    """Set term totals. Attendance points stay separate, so only the difference is stored."""
     with get_db() as conn:
         names = brother_names(conn, {e.brother_id for e in data.entries})
-        existing = {
-            (r["brother_id"], r["term"], r["category"]): r["points"]
-            for r in conn.execute(
-                "SELECT * FROM point_entries WHERE brother_id = ANY(%s)", (list(names),)).fetchall()
-        }
+        existing, attended = all_points(conn), attendance_points(conn)
         with conn.cursor() as cur:
             cur.executemany(
                 """
@@ -223,7 +223,9 @@ def set_entries(data: EntriesIn, user=Depends(require_admin)):
                 VALUES (%s, %s, %s, %s)
                 ON CONFLICT (brother_id, term, category) DO UPDATE SET points = EXCLUDED.points
                 """,
-                [(e.brother_id, e.term, e.category, e.points) for e in data.entries])
+                [(e.brother_id, e.term, e.category,
+                  e.points - attended.get((e.brother_id, e.term, e.category), 0))
+                 for e in data.entries])
         log(conn, user, *[
             f"{names[e.brother_id]}: {TERM_LABELS[e.term]} {CATEGORY_LABELS[e.category]} "
             f"{existing.get((e.brother_id, e.term, e.category), 0)} → {e.points}"
@@ -366,12 +368,32 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
         current = conn.execute("SELECT * FROM point_settings WHERE id = 1").fetchone()
         for key in ("iqp_rate", "class_factor", "max_capacity"):
             settings[key] = current[key]
+
+        # Where attendance is taken on the website, it stays in charge of those points.
+        old_ids = {normalize(b["last_name"]): b["id"]
+                   for b in conn.execute("SELECT id, last_name FROM brothers").fetchall()}
+        new_members = {r["id"] for r in conn.execute(
+            "SELECT id FROM brothers WHERE new_member").fetchall()}
+        points_now, typed_now, linked = all_points(conn), typed_points(conn), linked_columns(conn)
+        to_store = dict(entries)
+        for b in brothers:
+            old = old_ids.get(normalize(b["last_name"]))
+            b["new_member"] = old in new_members
+            for term, category in linked:
+                entries[(b["id"], term, category)] = points_now.get((old, term, category), 0)
+                to_store[(b["id"], term, category)] = typed_now.get((old, term, category), 0)
+        if linked:
+            warnings.append(
+                "Meetings, ritual and work party points come from attendance on the website, so the "
+                "sheet's numbers for those were skipped in the terms that have attendance.")
+
         mismatches = [
             {"name": b["last_name"], "sheet": sheet_totals[b["id"]], "site": b["total"]}
             for b in compute(brothers, entries, positions, settings)
             if b["total"] != sheet_totals[b["id"]]
         ]
         if data.replace:
+            marks = conn.execute("SELECT * FROM attendance_marks").fetchall()
             conn.execute("DELETE FROM positions")
             conn.execute("DELETE FROM brothers")
             new_ids = {
@@ -383,7 +405,14 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
                     "INSERT INTO point_entries (brother_id, term, category, points) "
                     "VALUES (%s, %s, %s, %s)",
                     [(new_ids[ident], term, category, points)
-                     for (ident, term, category), points in entries.items() if points])
+                     for (ident, term, category), points in to_store.items() if points])
+                moved = {old_ids[normalize(b["last_name"])]: new_ids[b["id"]]
+                         for b in brothers if normalize(b["last_name"]) in old_ids}
+                cur.executemany(
+                    "INSERT INTO attendance_marks (session_id, brother_id, status, no_vote) "
+                    "VALUES (%s, %s, %s, %s)",
+                    [(m["session_id"], moved[m["brother_id"]], m["status"], m["no_vote"])
+                     for m in marks if m["brother_id"] in moved])
             for p in positions:
                 insert(conn, "positions", {
                     **p,
