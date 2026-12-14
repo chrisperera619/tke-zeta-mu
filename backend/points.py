@@ -17,7 +17,7 @@ Year = Literal["Freshman", "Sophomore", "Junior", "Senior"]
 Term = Literal["A", "B", "C", "D", "D_POST"]
 Category = Literal[
     "meetings", "ritual", "work_party", "big_house", "small_house",
-    "out_of_house", "wash_waiton", "risk", "table_sitting", "party_jobs",
+    "out_of_house", "wash_waiton", "risk", "party_jobs",
 ]
 CATEGORY_LABELS = dict(CATEGORIES)
 TERM_LABELS = dict(TERMS)
@@ -39,9 +39,7 @@ class BrotherIn(BaseModel):
     rush_class: Year
     in_house: bool = False
     new_member: bool = False
-    bill_payments: int = points_field(default=0)
     fbps: int = points_field(default=0)
-    strikes: int = Field(default=0, ge=0, le=100)
     iqp_term: Literal["", "A", "B", "C", "D"] = ""
     iqp_weeks: int = Field(default=0, ge=0, le=52)
     prev_d_pre: int = points_field(default=0)
@@ -150,7 +148,12 @@ def duplicate_name(name):
 @router.get("")
 def get_points(user=Depends(get_current_user)):
     with get_db() as conn:
-        brothers = conn.execute("SELECT * FROM brothers").fetchall()
+        brothers = conn.execute(
+            """
+            SELECT id, last_name, first_name, school_year, rush_class, in_house, new_member,
+                   fbps, iqp_term, iqp_weeks, prev_d_pre, prev_d_post
+            FROM brothers
+            """).fetchall()
         entries = all_points(conn)
         linked = linked_columns(conn)
         positions = conn.execute("SELECT * FROM positions ORDER BY id").fetchall()

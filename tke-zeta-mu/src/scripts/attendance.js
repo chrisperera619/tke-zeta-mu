@@ -110,12 +110,9 @@ function renderTotals() {
   const groups = [...new Set(events.map((s) => rule(s.type).category))].sort();
   const groupLabel = (g) => (isParty ? "Points" : g === "ritual" ? "Ritual points" : "Meeting points");
   const people = data.brothers.filter((b) => events.some((s) => s.marks[b.id]));
-  const summary = (b, group) => {
-    const marks = events.filter((s) => rule(s.type).category === group).map((s) => s.marks[b.id]).filter(Boolean);
-    const gained = marks.filter((m) => m.points > 0).length;
-    const lost = marks.filter((m) => m.points < 0).length;
-    return { points: marks.reduce((n, m) => n + m.points, 0), low: gained + lost > 0 && gained / (gained + lost) < 0.5 };
-  };
+  const total = (b, group) => events
+    .filter((s) => rule(s.type).category === group)
+    .reduce((n, s) => n + (s.marks[b.id]?.points ?? 0), 0);
   const mark = (m) => {
     if (!m) return "";
     if (m.pending) return `<span class="text-zinc-500" title="Not counted yet">-</span>`;
@@ -125,7 +122,7 @@ function renderTotals() {
   view.innerHTML = `
     <div class="flex flex-wrap items-end gap-x-6 gap-y-3 mb-4">
       <label class="text-sm text-zinc-400">Term<select data-term class="${INPUT} block mt-1">${options(data.terms, term)}</select></label>
-      <p class="text-sm text-zinc-400 pb-2">P present, E excused, IQP away, A absent. <span class="text-red-400">Under 50%</span> is a possible strike.</p>
+      <p class="text-sm text-zinc-400 pb-2">P present, E excused, IQP away, A absent.</p>
     </div>
     ${events.length ? `<div class="${WRAP} max-h-[75vh] overflow-y-auto"><table class="${TABLE}">
       <thead class="sticky top-0 z-20"><tr><th class="${TH} sticky left-0">Brother</th>
@@ -134,12 +131,12 @@ function renderTotals() {
           ${isParty ? "" : `<span class="block text-xs font-normal">${s.type === "HM" ? "Meeting" : esc(rule(s.type).label)}</span>`}</th>`).join("")}</tr></thead>
       <tbody>${people.map((b) => `<tr><td class="${TD} sticky left-0 bg-zinc-950 font-medium">${esc(b.last_name)}</td>
         ${groups.map((g) => {
-          const { points, low } = summary(b, g);
-          return `<td class="${TD} text-right tabular-nums font-bold ${points < 0 ? "text-red-400" : ""}">${low ? `<span class="text-xs font-semibold bg-red-950 text-red-300 rounded px-1.5 py-0.5 mr-2">Under 50%</span>` : ""}${points}</td>`;
+          const points = total(b, g);
+          return `<td class="${TD} text-right tabular-nums font-bold ${points < 0 ? "text-red-400" : ""}">${points}</td>`;
         }).join("")}
         ${events.map((s) => `<td class="${TD} text-center">${mark(s.marks[b.id])}</td>`).join("")}</tr>`).join("")}</tbody>
     </table></div>
-    <p class="text-sm text-zinc-500 mt-3">These points are part of everyone's total on the Points page. Excused and IQP don't count for or against the 50%.</p>`
+    <p class="text-sm text-zinc-500 mt-3">These points are part of everyone's total on the Points page.</p>`
     : `<p class="${CARD} text-zinc-400">No ${EVENTS} in ${termLabel(term)}.</p>`}`;
 }
 

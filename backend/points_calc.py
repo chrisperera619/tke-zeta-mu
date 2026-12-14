@@ -14,7 +14,6 @@ CATEGORIES = [
     ("out_of_house", "Out of House"),
     ("wash_waiton", "Wash/Waiton"),
     ("risk", "Risk"),
-    ("table_sitting", "Table Sitting"),
     ("party_jobs", "Party Jobs"),
 ]
 CATEGORY_KEYS = [key for key, _ in CATEGORIES]
@@ -49,7 +48,7 @@ def class_points(brother, settings):
         potential = 100
     else:
         potential = 0
-    return max(round_half_up(potential * settings["class_factor"] - 100 * brother["strikes"]), 0)
+    return round_half_up(potential * settings["class_factor"])
 
 
 def iqp_points(brother, term_totals, settings):
@@ -93,7 +92,6 @@ def compute(brothers, entries, positions, settings):
             iqp=iqp_points(brother, term_totals, settings),
             carryover=brother["prev_d_post"],
             fbps=brother["fbps"],
-            bill_payments=brother["bill_payments"],
         )
         results.append({
             **brother,

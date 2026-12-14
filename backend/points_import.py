@@ -56,9 +56,8 @@ def parse_inputs(text):
     last, first = column("Last Name"), column("First Name")
     year, rush = column("School Year"), column("Rush Class")
     living, total = column("Living"), column("Total")
-    bills, fbps = column("Bill Payments"), column("FBP's")
+    fbps = column("FBP's")
     iqp_term, iqp_weeks = column("Term on IQP"), column("Weeks Gone")
-    strikes = column("Strikes")
     prev_pre, prev_post = column("Pre-Housing"), column("Post-Housing")
 
     term_columns = {}
@@ -87,9 +86,7 @@ def parse_inputs(text):
             "school_year": cell(row, year),
             "rush_class": cell(row, rush),
             "in_house": cell(row, living).lower() == "yes",
-            "bill_payments": number(row, bills, f"{name}'s bill payments"),
             "fbps": number(row, fbps, f"{name}'s FBP's"),
-            "strikes": number(row, strikes, f"{name}'s strikes"),
             "iqp_term": away[0] if away in ("A Term", "B Term", "C Term", "D Term") else "",
             "iqp_weeks": number(row, iqp_weeks, f"{name}'s IQP weeks"),
             "prev_d_pre": number(row, prev_pre, f"{name}'s previous D term"),

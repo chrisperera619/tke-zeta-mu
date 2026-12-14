@@ -19,11 +19,9 @@ const BREAKDOWN = [
   ["chair", "Chair/Officer"],
   ["fbps", "FBP's"],
   ["risk", "Risk"],
-  ["table_sitting", "Table Sitting"],
   ["party_jobs", "Party Jobs"],
   ["iqp", "IQP"],
   ["carryover", "Last Year's D Term"],
-  ["bill_payments", "Bill Payments"],
 ];
 
 const view = document.getElementById("points-view");
@@ -422,11 +420,11 @@ function renderBrothers() {
   view.innerHTML = `
     <div class="mb-4">${button("Add brother", "edit-brother", PRIMARY)}</div>
     ${people.length ? `<div class="${WRAP}"><table class="${TABLE}">
-      <thead><tr>${["Last name", "First name", "School year", "Rush class", "Living", "Strikes", "IQP", "FBP's", "Bills", ""].map((h) => `<th class="${TH}">${h || '<span class="sr-only">Edit</span>'}</th>`).join("")}</tr></thead>
+      <thead><tr>${["Last name", "First name", "School year", "Rush class", "Living", "IQP", "FBP's", ""].map((h) => `<th class="${TH}">${h || '<span class="sr-only">Edit</span>'}</th>`).join("")}</tr></thead>
       <tbody>${people.map((b) => `<tr><td class="${TD} font-medium">${esc(b.last_name)}</td><td class="${TD}">${esc(b.first_name)}</td>
         <td class="${TD}">${b.school_year}</td><td class="${TD}">${b.rush_class}${b.new_member ? " (new member)" : ""}</td><td class="${TD}">${b.in_house ? "In house" : ""}</td>
-        <td class="${TD}">${b.strikes || ""}</td><td class="${TD}">${b.iqp_term ? `${b.iqp_term} Term` : ""}</td>
-        <td class="${TD}">${b.fbps || ""}</td><td class="${TD}">${b.bill_payments || ""}</td>
+        <td class="${TD}">${b.iqp_term ? `${b.iqp_term} Term` : ""}</td>
+        <td class="${TD}">${b.fbps || ""}</td>
         <td class="${TD}">${button("Edit", "edit-brother", PLAIN, `data-id="${b.id}" aria-label="Edit ${esc(b.last_name)}"`)}</td></tr>`).join("")}</tbody></table></div>` : empty()}`;
 }
 
@@ -437,8 +435,8 @@ function openDialog(html) {
 
 function openBrother(id) {
   const b = data.brothers.find((x) => x.id === id) ?? {
-    last_name: "", first_name: "", school_year: "Freshman", rush_class: "Freshman", in_house: false, new_member: false, strikes: 0,
-    fbps: 0, bill_payments: 0, iqp_term: "", iqp_weeks: 0, prev_d_pre: 0, prev_d_post: 0,
+    last_name: "", first_name: "", school_year: "Freshman", rush_class: "Freshman", in_house: false, new_member: false,
+    fbps: 0, iqp_term: "", iqp_weeks: 0, prev_d_pre: 0, prev_d_post: 0,
   };
   const years = YEARS.map((y) => ({ key: y, label: y }));
   const numeric = 'type="number" step="1" required';
@@ -448,8 +446,7 @@ function openBrother(id) {
       <div class="grid grid-cols-2 gap-3">
         ${field("Last name", "last_name", b.last_name, 'required maxlength="80"')}${field("First name", "first_name", b.first_name, 'maxlength="80"')}
         ${choice("School year", "school_year", years, b.school_year)}${choice("Rush class", "rush_class", years, b.rush_class)}
-        ${field("Strikes (100 class points each)", "strikes", b.strikes, `${numeric} min="0" max="100"`)}${field("FBP's", "fbps", b.fbps, numeric)}
-        ${field("Bill payment points", "bill_payments", b.bill_payments, numeric)}
+        ${field("FBP's", "fbps", b.fbps, numeric)}
         <label class="flex items-center gap-2 text-sm mt-6"><input name="in_house" type="checkbox" ${b.in_house ? "checked" : ""} class="accent-red-600" />Lives in the house</label>
         <label class="flex items-center gap-2 text-sm col-span-2"><input name="new_member" type="checkbox" ${b.new_member ? "checked" : ""} class="accent-red-600" />New member (only on attendance lists that include new members)</label>
         ${choice("Term on IQP", "iqp_term", [{ key: "", label: "None" }, ...["A", "B", "C", "D"].map((t) => ({ key: t, label: `${t} Term` }))], b.iqp_term)}
@@ -665,7 +662,7 @@ async function submitDialog(form, path, body, success) {
 const FORMS = {
   brother(form) {
     const body = Object.fromEntries(new FormData(form));
-    for (const key of ["strikes", "fbps", "bill_payments", "iqp_weeks", "prev_d_pre", "prev_d_post"]) body[key] = Number(body[key]);
+    for (const key of ["fbps", "iqp_weeks", "prev_d_pre", "prev_d_post"]) body[key] = Number(body[key]);
     body.in_house = form.in_house.checked;
     body.new_member = form.new_member.checked;
     return submitDialog(form, "/brothers", body, `Saved ${body.last_name}.`);
