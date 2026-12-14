@@ -38,6 +38,7 @@ const navLinks = [
               {navLinks.map((link) => (
                 <a
                   href={link.href}
+                  data-nav
                   class={currentPath === link.href ? "text-red-400" : "hover:text-red-400 text-zinc-300"}
                 >
                   {link.label}
@@ -81,6 +82,9 @@ const navLinks = [
 
     <script>
       const API = "";
+      // The only pages new members can open. Any page added later is off for them until it's listed
+      // here, and what the server lets them do is in NEW_MEMBER_CAN in backend/auth.py.
+      const NEW_MEMBER_PAGES = ["/", "/points", "/attendance", "/work-party", "/wash", "/jobs", "/social"];
       const requireAuth = document.body.dataset.requireAuth === "true";
       const appShell = document.getElementById("app-shell");
       const navAuth = document.getElementById("nav-auth");
@@ -108,7 +112,7 @@ const navLinks = [
 
         const pendingHtml = pending.length
           ? pending.map((u) => `
-              <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 gap-2">
+              <div class="bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 space-y-2">
                 <div class="min-w-0">
                   <p class="font-medium text-zinc-100 truncate">${esc(u.name)}</p>
                   <p class="text-xs text-zinc-400 truncate">${esc(u.email)}</p>
@@ -116,6 +120,9 @@ const navLinks = [
                 <div class="flex gap-1.5 shrink-0">
                   <button data-id="${u.id}" class="quick-approve bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 rounded text-xs font-semibold">
                     Approve
+                  </button>
+                  <button data-id="${u.id}" data-new="1" aria-label="Approve ${esc(u.name)} as a new member" class="quick-approve bg-sky-700 hover:bg-sky-600 px-2.5 py-1 rounded text-xs font-semibold">
+                    New member
                   </button>
                   <button data-id="${u.id}" data-name="${esc(u.name)}" class="quick-delete bg-zinc-800 hover:bg-red-600 px-2.5 py-1 rounded text-xs font-semibold">
                     Reject
@@ -125,7 +132,7 @@ const navLinks = [
             `).join("")
           : `<p class="text-xs text-zinc-500">No pending requests.</p>`;
 
-        const levels = [["member", "Member"], ["work_party", "Work Party only"], ["admin", "Admin"]];
+        const levels = [["new_member", "New member"], ["member", "Member"], ["work_party", "Work Party only"], ["admin", "Admin"]];
         const positions = [["", "No social position"], ["social", "Social"], ["hypophetes", "Hypophetes"], ["chair", "Social Chair"]];
         const approvedHtml = approved.map((u) => `
           <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 gap-2">
@@ -139,10 +146,10 @@ const navLinks = [
                   class="set-role scheme-dark mt-1.5 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs ${u.role === "member" ? "text-zinc-300" : "text-red-400"}">
                   ${levels.map(([key, label]) => `<option value="${key}" ${key === u.role ? "selected" : ""}>${label}</option>`).join("")}
                 </select>
-                <select data-id="${u.id}" data-name="${esc(u.name)}" data-role="${esc(u.social_role)}" aria-label="Social position for ${esc(u.name)}"
+                ${u.role === "new_member" ? "" : `<select data-id="${u.id}" data-name="${esc(u.name)}" data-role="${esc(u.social_role)}" aria-label="Social position for ${esc(u.name)}"
                   class="set-position scheme-dark mt-1.5 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs ${u.social_role ? "text-red-400" : "text-zinc-300"}">
                   ${positions.map(([key, label]) => `<option value="${key}" ${key === u.social_role ? "selected" : ""}>${label}</option>`).join("")}
-                </select>
+                </select>`}
               ` : ""}
             </div>
             ${u.id !== currentUserId ? `
@@ -166,7 +173,7 @@ const navLinks = [
 
         document.querySelectorAll(".quick-approve").forEach((btn) => {
           btn.addEventListener("click", async () => {
-            await fetch(`${API}/api/admin/approve/${btn.dataset.id}`, {
+            await fetch(`${API}/api/admin/approve/${btn.dataset.id}${btn.dataset.new ? "?new_member=true" : ""}`, {
               method: "POST",
               credentials: "include",
             });
@@ -188,7 +195,9 @@ const navLinks = [
             } : {
               admin: `Make ${name} an admin? They'll be able to change everything, including points and who has access.`,
               work_party: `Give ${name} access to Work Party only? They'll be able to change everything on the Work Party page and nothing else.`,
-              member: `Make ${name} a regular member? They'll lose admin and Work Party access.`,
+              new_member: `Make ${name} a new member? They'll only be able to look at Points, House Meeting (both without ritual), Work Party, Wash/Wait On, House Jobs and Social, and send excusals. They won't see Rush or be able to change anything else.`,
+              member: role === "new_member" ? `Make ${name} a full member? They'll see ritual and Rush, and be able to sign up for jobs.`
+                : `Make ${name} a regular member? They'll lose admin and Work Party access.`,
             })[select.value];
             if (!confirm(effect)) {
               select.value = role;
@@ -295,6 +304,17 @@ const navLinks = [
           if (!requireAuth) {
             window.location.replace("/");
             return;
+          }
+
+          if (user.role === "new_member") {
+            const path = location.pathname.replace(/(.)\/$/, "$1");
+            if (!NEW_MEMBER_PAGES.includes(path)) {
+              window.location.replace("/");
+              return;
+            }
+            document.querySelectorAll("[data-nav]").forEach((link) => {
+              if (!NEW_MEMBER_PAGES.includes(link.getAttribute("href"))) link.remove();
+            });
           }
 
           appShell.classList.remove("invisible");

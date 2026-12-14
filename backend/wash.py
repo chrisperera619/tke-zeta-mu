@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from attendance_points import TODAY
-from auth import get_current_user, require_admin
+from auth import get_current_user, is_new_member, require_admin
 from database import get_db
 from points import GONE, TERM_LABELS, brother_names, insert, log
 from points_import import normalize
@@ -247,7 +247,7 @@ def get_wash(calendar: int | None = None, user=Depends(get_current_user)):
             "SELECT id, last_name, first_name, new_member, big_id, iqp_term FROM brothers ORDER BY lower(last_name)").fetchall()
         calendars = conn.execute("SELECT * FROM wash_calendars ORDER BY starts_on DESC, id DESC").fetchall()
         result = {
-            "can_edit": is_admin, "me": me, "today": now, "brothers": brothers,
+            "can_edit": is_admin, "view_only": is_new_member(user), "me": me, "today": now, "brothers": brothers,
             "terms": [{"key": key, "label": label} for key, label in TERM_LABELS.items()],
             "calendars": calendars, "calendar": None,
             "claimed": [r["brother_id"] for r in conn.execute(

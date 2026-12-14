@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from auth import get_current_user, require_admin
+from auth import get_current_user, is_new_member, require_admin
 from database import get_db
 from house_points import JOIN, LITTLE_JOIN, LITTLE_POINTS, POINTS
 from points import GONE, TERM_LABELS, brother_names, insert, log
@@ -143,7 +143,7 @@ def get_jobs(house: House | None = None, calendar: int | None = None, user=Depen
         shown = next((c for c in calendars if c["id"] == calendar and c["house"] == house), None) or current(house)
 
         result = {
-            "can_edit": is_admin, "me": me, "today": now, "house": house,
+            "can_edit": is_admin, "view_only": is_new_member(user), "me": me, "today": now, "house": house,
             "houses": [{"key": key, "label": label} for key, label in HOUSES.items()],
             "terms": [{"key": key, "label": label} for key, label in TERM_LABELS.items()],
             "brothers": conn.execute(

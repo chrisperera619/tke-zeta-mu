@@ -32,8 +32,9 @@ def get_payments(user=Depends(get_current_user)):
         people = conn.execute(
             f"""
             SELECT u.id, u.name, u.risk_manager, u.paid_cents, {OWED} AS owed_cents, {HAS_PAID} AS has_paid,
-                   ({HAS_PAID} OR u.role = 'admin' OR u.social_role IN ('social', 'chair')) AS auto_privileges,
-                   u.social_privileges
+                   (u.role <> 'new_member' AND ({HAS_PAID} OR u.role = 'admin' OR u.social_role IN ('social', 'chair')))
+                       AS auto_privileges,
+                   (u.role <> 'new_member' AND u.social_privileges) AS social_privileges
             FROM users u CROSS JOIN social_settings cfg WHERE u.approved = 1 ORDER BY lower(u.name), u.id
             """).fetchall()
     return {"payment_cents": cents, "can_edit": can_edit_payments(user), "people": people}
@@ -61,6 +62,9 @@ def set_payment(ident: int, data: PaymentIn, user=Depends(require_payment_editor
     if data.paid is None and data.risk_manager is None and data.privileges is None:
         raise HTTPException(status_code=400, detail="Nothing to change.")
     with get_db() as conn:
+        if data.privileges and conn.execute(
+                "SELECT 1 FROM users WHERE id = %s AND role = 'new_member'", (ident,)).fetchone():
+            raise HTTPException(status_code=400, detail="New members can't have social privileges.")
         person = conn.execute(
             """
             UPDATE users SET paid_cents = COALESCE(%s, paid_cents), risk_manager = COALESCE(%s, risk_manager),

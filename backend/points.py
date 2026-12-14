@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from attendance_points import all_points, earned_points, linked_columns, typed_points
-from auth import get_current_user, require_admin
+from auth import get_current_user, is_new_member, require_admin
 from database import get_db
 from points_calc import CATEGORIES, TERMS, compute
 from points_import import ImportProblem, normalize, parse_housing, parse_inputs
@@ -152,6 +152,8 @@ def duplicate_name(name):
 
 @router.get("")
 def get_points(user=Depends(get_current_user)):
+    # New members can't see ritual. It's left out of the totals too, or they could work it out from those.
+    hidden = {"ritual"} if is_new_member(user) else set()
     with get_db() as conn:
         brothers = conn.execute(
             """
@@ -165,12 +167,17 @@ def get_points(user=Depends(get_current_user)):
         settings = conn.execute("SELECT * FROM point_settings WHERE id = 1").fetchone()
         rooms = conn.execute("SELECT * FROM rooms ORDER BY id").fetchall()
         assigned = conn.execute("SELECT * FROM room_assignments").fetchall()
+    people = compute(brothers, {k: v for k, v in entries.items() if k[2] not in hidden}, positions, settings)
+    for person in people:
+        for values in (person["breakdown"], *person["terms"].values()):
+            for key in hidden:
+                del values[key]
     return {
         "can_edit": user["role"] == "admin",
-        "categories": [{"key": key, "label": label} for key, label in CATEGORIES],
+        "categories": [{"key": key, "label": label} for key, label in CATEGORIES if key not in hidden],
         "terms": [{"key": key, "label": label} for key, label in TERMS],
-        "brothers": compute(brothers, entries, positions, settings),
-        "linked": [f"{term}:{category}" for term, category in linked],
+        "brothers": people,
+        "linked": [f"{term}:{category}" for term, category in linked if category not in hidden],
         "positions": positions,
         "settings": settings,
         "rooms": rooms,

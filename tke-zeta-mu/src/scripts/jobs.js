@@ -29,10 +29,13 @@ function pickNameHtml() {
     <button class="${PRIMARY}">That's me</button></form>`;
 }
 
+const markHelp = () => `<p class="mt-2 text-xs text-zinc-400">${state.data.view_only ? "After you do a job, an admin marks it and you get the points."
+  : "After you do a job, mark it here. An admin has to approve it before you get the points."}</p>`;
+
 function mySpotHtml(s) {
   const { today, can_edit, calendar } = state.data;
   let buttons = "";
-  if (!calendar.closed && !isOff(s.day)) {
+  if (!calendar.closed && !isOff(s.day) && !state.data.view_only) {
     if (s.status === "claimed") buttons = button("Undo", "undo-claim", SMALL, `data-id="${s.id}"`);
     else if (s.status === "planned" && s.day <= today) buttons = button("I did it", "claim", SMALL, `data-id="${s.id}"`);
     else if (s.status === "planned" && !s.little && (s.self_signed || can_edit)) buttons = button("Take me off", "leave", LINK, `data-id="${s.id}"`);
@@ -43,7 +46,7 @@ function mySpotHtml(s) {
 
 function mineHtml() {
   const { me, spots, today, roster } = state.data;
-  if (!me) return pickNameHtml();
+  if (!me) return state.data.view_only ? "" : pickNameHtml();
   const { week } = state;
   const inWeek = (s) => s.day >= week && s.day <= addDays(week, 6);
   // This week's, plus any older ones that still need marking. New members don't have to mark theirs.
@@ -56,8 +59,7 @@ function mineHtml() {
         : roster.includes(me) || mine.length ? "Your jobs this week:" : `You're not on the ${houseLabel()} list.`;
   if (!mine.length && !self.new_member && !roster.includes(me) && !isAway(me)) return `<p class="mb-4 text-sm text-zinc-400">${intro}</p>`;
   return `<section class="${CARD} mb-6 text-sm"><div class="mb-3 hidden md:block">${weekBar()}</div><p>${intro}</p>
-    ${mine.length ? `<ul class="mt-3">${mine.map(mySpotHtml).join("")}</ul>
-      <p class="mt-2 text-xs text-zinc-400">After you do a job, mark it here. An admin has to approve it before you get the points.</p>`
+    ${mine.length ? `<ul class="mt-3">${mine.map(mySpotHtml).join("")}</ul>${markHelp()}`
       : isAway(me) || (self.new_member && !big) ? "" : `<p class="mt-2 text-zinc-400">${big ? "They don't" : "You don't"} have any jobs this week.</p>`}</section>`;
 }
 
@@ -83,7 +85,7 @@ function nameHtml(job, day) {
   if (calendar.closed || isOff(day)) return `<span class="${NAME} text-zinc-500">Empty</span>`;
   const open = `${NAME} font-semibold ${day < today ? "text-zinc-400" : "text-amber-300"} hover:bg-zinc-700 hover:text-white`;
   if (can_edit) return button("+ Add", "edit-spot", open, `${at} aria-label="Put someone on ${where}"`);
-  return roster.includes(me) && !isAway(me) && day >= today ? button("+ Take it", "sign-up", open, `${at} aria-label="Take ${where}"`)
+  return roster.includes(me) && !state.data.view_only && !isAway(me) && day >= today ? button("+ Take it", "sign-up", open, `${at} aria-label="Take ${where}"`)
     : `<span class="${NAME} ${day < today ? "text-zinc-500" : "text-amber-300"}">${day < today ? "Empty" : "Open"}</span>`;
 }
 

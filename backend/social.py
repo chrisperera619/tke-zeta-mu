@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from attendance_points import TODAY
-from auth import (can_add_guests, can_edit_payments, get_current_user, is_social_chair,
+from auth import (can_add_guests, can_edit_payments, get_current_user, is_new_member, is_social_chair,
                   is_social_staff, require_social_chair)
 from database import get_db
 from photos import PhotoIn, delete_with_photo, replace_photo
@@ -184,6 +184,7 @@ def get_social(user=Depends(get_current_user)):
     return {
         "parties": result, "groups": groups, "me": user["id"], "is_chair": chair,
         "is_staff": is_social_staff(user), "can_add": can_add_guests(user),
+        "view_only": is_new_member(user),
         "can_edit_payments": can_edit_payments(user),
     }
 

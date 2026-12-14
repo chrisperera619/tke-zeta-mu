@@ -14,7 +14,7 @@ from house_setup import router as house_setup_router
 from photos import router as photos_router
 from points import log, router as points_router
 from rush import router as rush_router
-from rush_live import router as rush_live_router
+from rush_live import forget_users, router as rush_live_router
 from sober import router as sober_router
 from social import router as social_router
 from social_payments import router as social_payments_router
@@ -51,7 +51,7 @@ class LoginRequest(BaseModel):
     password: str
 
 class RoleRequest(BaseModel):
-    role: Literal["member", "work_party", "admin"]
+    role: Literal["new_member", "member", "work_party", "admin"]
 
 @app.post("/api/signup")
 def signup(data: SignUpRequest):
@@ -128,11 +128,14 @@ def list_all_users(user=Depends(get_current_user)):
     return rows
 
 @app.post("/api/admin/approve/{user_id}")
-def approve_user(user_id: int, user=Depends(get_current_user)):
+def approve_user(user_id: int, new_member: bool = False, user=Depends(get_current_user)):
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     with get_db() as conn:
-        conn.execute("UPDATE users SET approved = 1 WHERE id = %s", (user_id,))
+        # Set together, so a new member never has full access in between.
+        conn.execute(
+            "UPDATE users SET approved = 1, role = CASE WHEN %s THEN 'new_member' ELSE role END WHERE id = %s AND approved = 0",
+            (new_member, user_id))
         conn.commit()
     return {"message": f"User {user_id} approved"}
 
@@ -149,6 +152,7 @@ def set_user_role(user_id: int, data: RoleRequest, user=Depends(require_admin)):
         if not changed:
             raise HTTPException(status_code=404, detail="That account is gone or not approved yet")
         log(conn, user, f"Set {changed['name']}'s website access to {ROLES[data.role]}")
+    forget_users()
     return {"id": user_id, "role": data.role}
 
 @app.delete("/api/admin/users/{user_id}")

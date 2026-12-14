@@ -1,4 +1,4 @@
-from fastapi import Cookie, Depends, HTTPException
+from fastapi import Cookie, Depends, HTTPException, Request
 
 from database import get_db
 
@@ -11,7 +11,38 @@ OWED = """(CASE u.risk_manager WHEN 'current' THEN 0 WHEN 'past' THEN (cfg.payme
 HAS_PAID = f"(u.risk_manager = 'current' OR (cfg.payment_cents > 0 AND u.paid_cents >= {OWED}))"
 
 
-def get_current_user(session_token: str | None = Cookie(default=None)):
+# Everything a new member can do. Anything that isn't here is refused, so new parts of the website are
+# off for them until they're added to this list. The pages they can open are listed in Layout.astro.
+NEW_MEMBER_CAN = {
+    ("GET", "/api/me"),
+    ("GET", "/api/points"),                # without ritual
+    ("GET", "/api/attendance/{kind}"),     # without rituals
+    ("GET", "/api/excusals/{kind}"),       # only their own
+    ("POST", "/api/excusals"),             # not for rituals
+    ("DELETE", "/api/excusals/{ident}"),   # only their own
+    ("GET", "/api/wash"),
+    ("GET", "/api/jobs"),
+    ("GET", "/api/social"),
+    ("GET", "/api/social/parties/{ident}"),
+    ("GET", "/api/social/payments"),
+    ("GET", "/api/social/sober"),
+    ("GET", "/api/photos/{key}"),          # only party photos
+}
+
+
+def is_new_member(user):
+    return user["role"] == "new_member"
+
+
+def check_new_member(user, request):
+    route = getattr(request.scope.get("route"), "path", None)
+    if (request.method, route) not in NEW_MEMBER_CAN:
+        raise HTTPException(status_code=403, detail="New members don't have access to that.")
+    # Any Rush or Social position they were given doesn't count while they're a new member.
+    user.update(rush_role="", can_vote=False, social_role="", social_privileges=False)
+
+
+def get_current_user(request: Request, session_token: str | None = Cookie(default=None)):
     if not session_token:
         raise HTTPException(status_code=401, detail="Not logged in")
     with get_db() as conn:
@@ -28,12 +59,15 @@ def get_current_user(session_token: str | None = Cookie(default=None)):
         ).fetchone()
     if not user:
         raise HTTPException(status_code=401, detail="Invalid session")
+    if is_new_member(user):
+        check_new_member(user, request)
     return user
 
 
-# Access levels: "member" can only view, "admin" can change everything, and "work_party" (for the
-# pylortes) can change everything on the Work Party page and nothing else.
-ROLES = {"member": "Member", "work_party": "Work Party only", "admin": "Admin"}
+# Access levels: "new_member" can only do what's in NEW_MEMBER_CAN, "member" can only view, "admin" can
+# change everything, and "work_party" (for the pylortes) can change everything on the Work Party page
+# and nothing else.
+ROLES = {"new_member": "New member", "member": "Member", "work_party": "Work Party only", "admin": "Admin"}
 
 
 def can_manage(user, kind):
@@ -80,7 +114,7 @@ def is_social_staff(user):
 
 def can_add_guests(user):
     """Members need social privileges: from paying all of social, or turned on for them by hand."""
-    return is_social_staff(user) or user["has_paid"] or user["social_privileges"]
+    return not is_new_member(user) and (is_social_staff(user) or user["has_paid"] or user["social_privileges"])
 
 
 def can_edit_payments(user):

@@ -29,11 +29,14 @@ function pickNameHtml() {
     <button class="${PRIMARY}">That's me</button></form>`;
 }
 
+const markHelp = () => `<p class="mt-2 text-xs text-zinc-400">${state.data.view_only ? "After you do a job, an admin marks it and you get the points."
+  : "After you do a job, mark it here. An admin has to approve it before you get the points."}</p>`;
+
 function mySpotHtml(s) {
   const { today, can_edit, calendar } = state.data;
   const [label, color] = look(s);
   let buttons = "";
-  if (!calendar.closed && !isOff(s.day)) {
+  if (!calendar.closed && !isOff(s.day) && !state.data.view_only) {
     if (s.status === "claimed") buttons = button("Undo", "undo-claim", SMALL, `data-id="${s.id}"`);
     else if (s.status === "planned" && s.day <= today) {
       buttons = button("I did it", "claim", SMALL, `data-id="${s.id}"`) + (s.little ? "" : button("I did it alone", "claim-solo", SMALL, `data-id="${s.id}"`));
@@ -52,13 +55,12 @@ function withBigHtml(me, big) {
   if (!big) return `<p class="${CARD} mb-6 text-sm">New members do wash and wait on with their big. Yours isn't set yet, so ask an admin.</p>`;
   const jobs = state.data.spots.flatMap((s) => onSpot(s).filter((p) => p.little && p.brother_id === me)).filter(toShow);
   return `<section class="${CARD} mb-6 text-sm">${WEEK_BAR()}<p>You do wash and wait on with your big, <b class="text-zinc-100">${nameOf(big)}</b>. They sign up, you go with them, and you both get points. You don't lose points if you can't make it.</p>
-    ${jobs.length ? `<ul class="mt-3">${jobs.map(mySpotHtml).join("")}</ul>
-      <p class="mt-2 text-xs text-zinc-400">After you do a job, mark it here. An admin has to approve it before you get the points.</p>` : '<p class="mt-2 text-zinc-400">They aren\'t on anything this week.</p>'}</section>`;
+    ${jobs.length ? `<ul class="mt-3">${jobs.map(mySpotHtml).join("")}</ul>${markHelp()}` : '<p class="mt-2 text-zinc-400">They aren\'t on anything this week.</p>'}</section>`;
 }
 
 function mineHtml() {
   const { me, calendar, spots, meal_plan, week_excusals, today } = state.data;
-  if (!me) return pickNameHtml();
+  if (!me) return state.data.view_only ? "" : pickNameHtml();
   if (person(me).new_member && !isAway(me)) return withBigHtml(me, person(me).big_id);
   const { week } = state;
   const mine = spots.filter((s) => s.brother_id === me && toShow(s));
@@ -70,8 +72,7 @@ function mineHtml() {
       : short <= 0 ? "You're all set this week."
         : `<b class="text-red-400">You still need to sign up for ${short} this week.</b>${addDays(week, 6) >= today ? " If you don't, you may be put in an open spot." : ""}`;
   return `<section class="${CARD} mb-6 text-sm">${WEEK_BAR()}<p>${status}</p>
-    ${mine.length ? `<ul class="mt-3">${mine.map(mySpotHtml).join("")}</ul>
-      <p class="mt-2 text-xs text-zinc-400">After you do a job, mark it here. An admin has to approve it before you get the points.</p>` : ""}</section>`;
+    ${mine.length ? `<ul class="mt-3">${mine.map(mySpotHtml).join("")}</ul>${markHelp()}` : ""}</section>`;
 }
 
 /* ---------- The month ---------- */
@@ -97,7 +98,7 @@ function seatHtml(day, meal, job, seat, first) {
   const label = `aria-label="${can_edit ? "Put someone on" : "Sign up for"} ${WEEKDAYS[weekday(day)]} ${jobLabel({ meal, job })}"`;
   const open = `${NAME} font-semibold ${day < today ? "text-zinc-400" : "text-amber-300"} hover:bg-zinc-700 hover:text-white`;
   if (can_edit) return button("+ Add", "edit-seat", open, `${at} ${label}`);
-  const canSign = me && !person(me).new_member && !isAway(me) && day >= today && first && !onJob.some((x) => x.brother_id === me);
+  const canSign = me && !state.data.view_only && !person(me).new_member && !isAway(me) && day >= today && first && !onJob.some((x) => x.brother_id === me);
   return canSign ? button("+ Sign up", "sign-up", open, `${at} ${label}`) : `<span class="${NAME} ${day < today ? "text-zinc-500" : "text-amber-300"}">${day < today ? "Empty" : "Open"}</span>`;
 }
 

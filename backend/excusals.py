@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from attendance_points import TODAY
-from auth import can_manage, check_manage, get_current_user, require_manager
+from auth import can_manage, check_manage, get_current_user, is_new_member, require_manager
 from database import get_db
 from excusal_rules import apply_excusals, lock_excusals, undo_excusal
 from points import GONE, brother_names, insert, log
@@ -78,7 +78,8 @@ def get_excusals(kind: Kind, user=Depends(get_current_user)):
         WHERE r.kind = %s"""
     with get_db() as conn:
         mine = conn.execute(
-            query + " AND e.user_id = %s ORDER BY e.held_on DESC, e.id DESC", (kind, user["id"])).fetchall()
+            query + " AND e.user_id = %s AND (%s OR r.category <> 'ritual') ORDER BY e.held_on DESC, e.id DESC",
+            (kind, user["id"], not is_new_member(user))).fetchall()
         brothers = conn.execute("SELECT id, last_name, first_name FROM brothers").fetchall()
         own = conn.execute(
             "SELECT brother_id FROM excusals WHERE user_id = %s ORDER BY id DESC LIMIT 1",
@@ -94,6 +95,8 @@ def get_excusals(kind: Kind, user=Depends(get_current_user)):
 
 @router.post("")
 def submit_excusal(data: ExcusalIn, user=Depends(get_current_user)):
+    if data.type == "R" and is_new_member(user):
+        raise HTTPException(status_code=403, detail="New members don't have access to that.")
     try:
         with get_db() as conn:
             brother_names(conn, (data.brother_id,))

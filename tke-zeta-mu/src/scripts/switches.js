@@ -14,7 +14,7 @@ export function switching({ send, change, label, allowed }) {
   /** Admins don't have to ask. They can already put anyone on a job. */
   function canAsk(s) {
     const { me, can_edit, calendar, today } = state.data;
-    return !can_edit && me && s.brother_id !== me && !person(me).new_member && !isAway(me) && !calendar.closed
+    return !can_edit && !state.data.view_only && me && s.brother_id !== me && !person(me).new_member && !isAway(me) && !calendar.closed
       && s.status === "planned" && s.day >= today && !isOff(s.day) && allowed(s, me);
   }
 
@@ -31,7 +31,7 @@ export function switching({ send, change, label, allowed }) {
     waitingHtml() {
       const mine = requests().filter((r) => r.brother_id === state.data.me);
       const { can_edit, calendar, me } = state.data;
-      const hint = can_edit || calendar.closed || !me || person(me).new_member || isAway(me) ? "" : '<p class="mb-4 text-sm text-zinc-400">Want a job someone else has? Click their name to ask for it. An admin has to approve it.</p>';
+      const hint = can_edit || state.data.view_only || calendar.closed || !me || person(me).new_member || isAway(me) ? "" : '<p class="mb-4 text-sm text-zinc-400">Want a job someone else has? Click their name to ask for it. An admin has to approve it.</p>';
       return can_edit || !mine.length ? hint : `<section class="${CARD} mb-6 text-sm"><h2 class="font-bold">Waiting for an admin to approve</h2>
         <ul class="mt-2">${mine.map((r) => { const s = spotById(r.spot_id); return `<li class="flex flex-wrap items-center gap-2 border-t border-zinc-800 py-2"><span class="grow">${esc(label(s))}, from ${nameOf(s.brother_id)}</span>${button("Cancel request", "unask", LINK, `data-id="${s.id}"`)}</li>`; }).join("")}</ul></section>${hint}`;
     },

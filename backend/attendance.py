@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from attendance_import import parse_attendance
 from attendance_points import AWAY, PENDING, POINTS, TODAY, all_points, attendance_points
-from auth import can_manage, check_manage, get_current_user, require_manager
+from auth import can_manage, check_manage, get_current_user, is_new_member, require_manager
 from database import get_db
 from excusal_rules import apply_excusals, lock_excusals
 from points import GONE, TERM_LABELS, Term, brother_names, insert, log, points_field, update
@@ -93,14 +93,16 @@ def add_people(conn, ident, new_members):
 
 @router.get("/{kind}")
 def get_attendance(kind: Kind, user=Depends(get_current_user)):
+    rituals = not is_new_member(user)
     with get_db() as conn:
         rules = conn.execute(
-            "SELECT * FROM attendance_rules WHERE kind = %s ORDER BY position", (kind,)).fetchall()
+            "SELECT * FROM attendance_rules WHERE kind = %s AND (%s OR category <> 'ritual') ORDER BY position",
+            (kind, rituals)).fetchall()
         sessions = conn.execute(
             """
             SELECT s.* FROM attendance_sessions s JOIN attendance_rules r ON r.type = s.type
-            WHERE r.kind = %s ORDER BY s.held_on, r.position
-            """, (kind,)).fetchall()
+            WHERE r.kind = %s AND (%s OR r.category <> 'ritual') ORDER BY s.held_on, r.position
+            """, (kind, rituals)).fetchall()
         rows = conn.execute(
             f"""
             SELECT m.session_id, m.brother_id, m.status, m.no_vote,
@@ -109,8 +111,8 @@ def get_attendance(kind: Kind, user=Depends(get_current_user)):
             JOIN attendance_sessions s ON s.id = m.session_id
             JOIN attendance_rules r ON r.type = s.type
             JOIN brothers b ON b.id = m.brother_id
-            WHERE r.kind = %s AND NOT {AWAY}
-            """, (kind,)).fetchall()
+            WHERE r.kind = %s AND (%s OR r.category <> 'ritual') AND NOT {AWAY}
+            """, (kind, rituals)).fetchall()
         brothers = conn.execute(
             "SELECT id, last_name, first_name, new_member, iqp_term FROM brothers").fetchall()
         today = conn.execute(f"SELECT {TODAY} AS today").fetchone()["today"]

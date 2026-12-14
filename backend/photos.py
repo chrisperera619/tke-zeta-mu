@@ -10,7 +10,7 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from auth import get_current_user, is_social_staff
+from auth import get_current_user, is_new_member, is_social_staff
 from database import get_db
 
 router = APIRouter(prefix="/api/photos")
@@ -62,7 +62,8 @@ def get_photo(key: str, thumb: bool = False, user=Depends(get_current_user)):
     column = "thumb" if thumb else "full_size"
     with get_db() as conn:
         row = conn.execute(f"SELECT area, {column} AS data FROM photos WHERE id = %s", (key,)).fetchone()
-    if not row or (row["area"] == "blacklist" and not is_social_staff(user)):
+    if (not row or (row["area"] == "blacklist" and not is_social_staff(user))
+            or (row["area"] != "party" and is_new_member(user))):
         raise HTTPException(status_code=404, detail="Photo not found")
     return Response(bytes(row["data"]), media_type="image/jpeg", headers={
         "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})

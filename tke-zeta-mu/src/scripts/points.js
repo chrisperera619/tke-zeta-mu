@@ -7,7 +7,7 @@ import {
 
 const request = (method, path = "", body) => send(method, `/api/points${path}`, body);
 const YEARS = ["Freshman", "Sophomore", "Junior", "Senior"];
-const BREAKDOWN = [
+const COLUMNS = [
   ["class_points", "Class Points"],
   ["meetings", "Meetings"],
   ["ritual", "Ritual"],
@@ -23,6 +23,8 @@ const BREAKDOWN = [
   ["iqp", "IQP"],
   ["carryover", "Last Year's D Term"],
 ];
+
+let BREAKDOWN = COLUMNS;
 
 const view = document.getElementById("points-view");
 const tabsEl = document.getElementById("points-tabs");
@@ -46,6 +48,10 @@ const tone = (n) => (n < 0 ? "text-red-400" : n === 0 ? "text-zinc-500" : "");
 
 async function refresh() {
   data = await request("GET");
+  // New members don't get ritual points.
+  const noRitual = !data.categories.some((c) => c.key === "ritual");
+  BREAKDOWN = COLUMNS.filter(([key]) => key !== "ritual" || !noRitual);
+  document.getElementById("points-note").classList.toggle("hidden", !noRitual);
 }
 
 // Run a change, reload the numbers, and report the outcome.

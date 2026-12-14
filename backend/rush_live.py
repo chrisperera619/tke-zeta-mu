@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Literal
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
@@ -72,12 +72,12 @@ def decide(counts, needed):
     return "Abstain"
 
 
-def current_user(session_token: str | None = Cookie(default=None)):
+def current_user(request: Request, session_token: str | None = Cookie(default=None)):
     now = time.monotonic()
     known = users.get(session_token)
     if known and now - known[0] < REMEMBER_USER:
         return known[1]
-    user = get_current_user(session_token)
+    user = get_current_user(request, session_token)
     if len(users) > 1000:
         users.clear()
     users[session_token] = (now, user)
@@ -85,7 +85,7 @@ def current_user(session_token: str | None = Cookie(default=None)):
 
 
 def forget_users():
-    """Call after changing who can vote, so it counts straight away."""
+    """Call after changing who can vote or get in, so it counts straight away."""
     users.clear()
 
 

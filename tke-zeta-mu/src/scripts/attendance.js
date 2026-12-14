@@ -167,7 +167,7 @@ function renderTotals() {
     <div class="flex flex-wrap items-end gap-x-6 gap-y-3 mb-4">
       <label class="text-sm text-zinc-400">Term<select data-term class="${INPUT} block mt-1">${options(data.terms, term)}</select></label>
       <p class="text-sm text-zinc-400 pb-2">P present, E excused,${oldIqp() ? " IQP away," : ""} A absent.
-        <span class="text-red-400 font-semibold">Red name</span>: in danger of a strike this term for being under 50% attendance${isParty ? "" : " or missing a ritual unexcused"}.</p>
+        <span class="text-red-400 font-semibold">Red name</span>: in danger of a strike this term for being under 50% attendance${isParty || !rule("R") ? "" : " or missing a ritual unexcused"}.</p>
     </div>
     ${awayHtml(term)}
     ${events.length ? `<div class="${WRAP} max-h-[75vh] overflow-y-auto"><table class="${TABLE}">
