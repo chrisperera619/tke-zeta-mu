@@ -1,5 +1,14 @@
 [
-  { "role": "Prytanis (President)", "name": "Benjamin Borkman", "major": "Civil Engineering '28" },
-  { "role": "Epiprytanis (Vice President)", "name": "Evan Spindler", "major": "Mechanical Engineering '28" },
-  { "role": "Grammateus (Secretary)", "name": "Chris Perera", "major": "Computer Science '29" }
+  { "role": "Prytanis", "name": "Benjamin Borkman", "major": "Civil Engineering '28" },
+  { "role": "Epiprytanis", "name": "Evan Spindler", "major": "Mechanical Engineering '28" },
+  { "role": "Grammateus", "name": "Chris Perera", "major": "Computer Science '29" },
+
+  { "role": "Crysophylos", "name": "Leon Nicolas Topel", "major": "Industrial Engineering '28" },
+  { "role": "Histor", "name": "Neel Awsare", "major": "Data Science'28" },
+  { "role": "Hypophetes", "name": "Henry Kenniston", "major": "Data Science '29" },
+
+  { "role": "Pylortes", "name": "Nathan Jerrett", "major": "Mechanical Engineering '28" },
+  { "role": "Hegemon", "name": "Aidan Civitollo", "major": "Electrical Engineering '27" },
+  { "role": "Head Rush Chair", "name": "Camden Condlin", "major": "Civil Science '29" }
+  
 ]
