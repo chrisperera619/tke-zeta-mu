@@ -110,14 +110,20 @@ def submit_excusal(data: ExcusalIn, user=Depends(get_current_user)):
 
 
 @router.delete("/{ident}")
-def withdraw_excusal(ident: int, user=Depends(get_current_user)):
+def delete_excusal(ident: int, user=Depends(get_current_user)):
+    """The sender or an admin can delete it. If it was approved, the person isn't excused anymore."""
     with get_db() as conn:
-        removed = conn.execute(
-            "DELETE FROM excusals WHERE id = %s AND user_id = %s AND status = 'pending'",
-            (ident, user["id"])).rowcount
-        if not removed:
-            raise HTTPException(
-                status_code=400, detail="Only your own excusals that are still waiting can be withdrawn.")
+        lock_excusals(conn)
+        excusal = conn.execute("SELECT * FROM excusals WHERE id = %s", (ident,)).fetchone()
+        if not excusal:
+            raise HTTPException(status_code=404, detail=GONE)
+        if user["role"] != "admin" and excusal["user_id"] != user["id"]:
+            raise HTTPException(status_code=403, detail="You can only delete excusals you sent.")
+        if excusal["status"] == "approved":
+            undo_excusal(conn, excusal)
+        conn.execute("DELETE FROM excusals WHERE id = %s", (ident,))
+        name = brother_names(conn, (excusal["brother_id"],))[excusal["brother_id"]]
+        log(conn, user, f"Deleted excusal ({excusal['status']}): {name}, {describe(conn, excusal)}")
     return {"id": ident}
 
 

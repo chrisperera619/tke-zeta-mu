@@ -395,9 +395,12 @@ document.addEventListener("click", async (e) => {
 const ACTIONS = {
   "approve-excusal": (id) => decide(id, "approved"),
   "deny-excusal": (id) => decide(id, "denied"),
-  "withdraw-excusal": async (id) => {
-    if (!confirm("Withdraw this excusal?")) return;
-    await change(() => send("DELETE", `/api/excusals/${id}`), "Excusal withdrawn.");
+  "delete-excusal": async (id) => {
+    const e = [...excusals.mine, ...(excusals.waiting ?? []), ...(excusals.decided ?? [])].find((x) => x.id === id);
+    const effect = e.status !== "approved" ? "" : e.on_site
+      ? " It was approved, so they'll go from excused back to absent." : " It was approved, so they won't be excused anymore.";
+    if (!confirm(`Delete the excusal for ${`${e.first_name} ${e.last_name}`.trim()} on ${day(e.held_on)}?${effect} This can't be undone.`)) return;
+    await change(() => send("DELETE", `/api/excusals/${id}`), "Excusal deleted.");
     excusalsChanged();
   },
   "close-dialog": () => dialog.close(),

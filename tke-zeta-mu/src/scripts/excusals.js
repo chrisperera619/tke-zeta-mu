@@ -7,7 +7,9 @@ const STATUS = {
   denied: ["Denied", "text-red-400"],
 };
 const DANGER = "text-red-400 hover:text-red-300 text-sm font-semibold px-2 py-2";
+const CHANGE = "text-zinc-300 hover:text-white text-sm font-semibold px-2 py-2";
 
+const deleteButton = (e) => button("Delete", "delete-excusal", DANGER, `data-id="${e.id}"`);
 const statusText = (e) => `<span class="${STATUS[e.status][1]}">${STATUS[e.status][0]}</span>`;
 const fullName = (e) => esc(`${e.first_name} ${e.last_name}`.trim());
 
@@ -34,7 +36,7 @@ export function excusalFormHtml({ brothers, rules, excusals, isParty, day }) {
       <div class="grow min-w-0"><p class="font-medium text-zinc-100">${label(e.type)}, ${day(e.held_on, true)}</p>
         <p class="text-zinc-400">${fullName(e)}</p>
         <p class="text-zinc-400 whitespace-pre-line wrap-anywhere">${esc(e.reason)}</p></div>
-      <div class="text-right">${statusText(e)}${e.status === "pending" ? `<div>${button("Withdraw", "withdraw-excusal", DANGER, `data-id="${e.id}"`)}</div>` : ""}</div></li>`).join("")}</ul>`
+      <div class="text-right">${statusText(e)}<div>${deleteButton(e)}</div></div></li>`).join("")}</ul>`
       : `<p class="${CARD} text-zinc-400">None yet.</p>`}`;
 }
 
@@ -47,7 +49,7 @@ export function approvalsHtml({ rules, excusals, isParty, day }) {
         <p>${label(e.type)}, ${day(e.held_on, true)}</p>
         <p class="text-zinc-400 my-1 whitespace-pre-line wrap-anywhere">${esc(e.reason)}</p>
         <p class="text-xs text-zinc-400">Sent by ${esc(e.submitted_by)}.${e.on_site ? "" : ` There's no ${isParty ? "work party" : label(e.type).toLowerCase()} on the website for this date yet. If you approve, they'll be excused when you add it.`}</p></div>
-      <div class="flex gap-2">${button("Approve", "approve-excusal", PRIMARY, `data-id="${e.id}"`)}${button("Deny", "deny-excusal", PLAIN, `data-id="${e.id}"`)}</div></li>`).join("")}</ul>`
+      <div class="flex gap-2">${button("Approve", "approve-excusal", PRIMARY, `data-id="${e.id}"`)}${button("Deny", "deny-excusal", PLAIN, `data-id="${e.id}"`)}${deleteButton(e)}</div></li>`).join("")}</ul>`
       : `<p class="${CARD} text-zinc-400 mb-8">Nothing to approve.</p>`}
     ${excusals.decided.length ? `<h2 class="text-lg font-bold mb-3">Already decided</h2>
       <div class="${WRAP}"><table class="${TABLE}">
@@ -57,6 +59,6 @@ export function approvalsHtml({ rules, excusals, isParty, day }) {
           <td class="${TD} whitespace-normal min-w-48 wrap-anywhere text-zinc-400">${esc(e.reason)}</td>
           <td class="${TD}">${statusText(e)}</td><td class="${TD}">${esc(e.decided_by)}</td>
           <td class="${TD}">${e.status === "approved"
-            ? button("Deny instead", "deny-excusal", DANGER, `data-id="${e.id}"`)
-            : button("Approve instead", "approve-excusal", "text-zinc-300 hover:text-white text-sm font-semibold px-2 py-2", `data-id="${e.id}"`)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+            ? button("Deny instead", "deny-excusal", CHANGE, `data-id="${e.id}"`)
+            : button("Approve instead", "approve-excusal", CHANGE, `data-id="${e.id}"`)}${deleteButton(e)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
 }
