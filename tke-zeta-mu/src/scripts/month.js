@@ -19,12 +19,14 @@ export const EMPTY = "text-zinc-500";
 /** The button next to a day's number that makes it a day off. */
 export const CORNER = `rounded-md px-1 text-[11px] hover:bg-zinc-800 hover:text-white ${TAP} max-md:border max-md:border-zinc-700 max-md:px-3 max-md:text-xs`;
 
+// The month `n` after this one, as "2026-12".
 export function addMonths(month, n) {
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
 }
 
 /** Arrows around the month's name. They run `action` with the month to go to, between `first` and `last`. */
+// The month's name with arrows and Today. `first` and `last` are as far as the arrows go.
 export function monthBar({ month, today, action, first = "", last = "9999" }) {
   const [year, number] = month.split("-").map(Number);
   const go = (text, to, label) => button(text, action, SMALL, `data-month="${to}" ${label ? `aria-label="${label}"` : ""} ${to < first || to > last ? "disabled" : ""}`);
@@ -34,6 +36,7 @@ export function monthBar({ month, today, action, first = "", last = "9999" }) {
 }
 
 /** Picks one week of the term, for the parts that go by week. */
+// The same for weeks, on phones. Uses whichever term is open.
 export function weekBar() {
   const list = weeks(), at = list.indexOf(state.week), { today } = state.data;
   return `<div class="flex w-full items-center gap-2">${button("←", "week", SMALL, `data-week="${list[at - 1] ?? ""}" aria-label="Week before" ${at > 0 ? "" : "disabled"}`)}
@@ -62,6 +65,7 @@ export function monthGrid({ month, today, corner, body, phoneDays, empty, narrow
 }
 
 /** The calendar for a term: the whole month, or on a phone just the week that's picked. */
+// The whole calendar for a term: the bar on top, then the month, or one week on phones.
 export function termCalendar({ extra = "", ...grid }) {
   const { calendar, today } = state.data;
   return `<div class="mb-4 flex flex-wrap items-center gap-2"><div class="hidden flex-wrap items-center gap-2 md:flex">${monthBar({ month: state.month, today, action: "month",

@@ -17,6 +17,7 @@ let pasted = null; // names waiting for guy or girl: { names: [{name, gender, ab
 const PARTY_TYPES = ["Party", "Social", "Other"];
 const isFuture = (p) => !p.past;
 
+// Get everything again, but only what the open tab needs.
 export async function refresh() {
   state.data = await send("GET", "");
   if (state.data.is_staff && !["parties", "groups", "payments", "sober"].includes(state.tab)) state.setup = await send("GET", "/setup");
@@ -25,12 +26,14 @@ export async function refresh() {
   if (state.party) await loadGuests();
 }
 
+// Get the open party's guest list again. Front door mode ends if the list was opened.
 async function loadGuests() {
   const { party, guests } = await send("GET", `/parties/${state.party.id}`);
   Object.assign(state, { party, guests });
   if (party.is_open || !state.data.is_chair) door = false;
 }
 
+// Save something, then get everything again and redraw.
 export async function change(task, success) {
   const result = await task();
   if (dialog.open) dialog.close();
@@ -48,6 +51,7 @@ const subtitle = (p) => `${day(p.held_on, true)} <span class="mx-2 text-red-500"
 const openSwitch = (p) => toggle(`Guest list ${p.is_open ? "open" : "closed"}`, p.is_open, `data-change="open-list" data-party="${p.id}"`);
 
 /** One party: its photo with the name on top, then the guest counts and your jobs. */
+// One event on the home tab. The next one coming up is bigger.
 function partyCard(p, next = false) {
   const total = p.girls + p.guys;
   const { female, male } = SIDES;
@@ -78,6 +82,7 @@ function partyCard(p, next = false) {
       ${state.data.is_chair ? `${button("Edit", "edit-party", SMALL, `data-id="${p.id}"`)}${button(p.archived ? "Unarchive" : "Archive", "toggle-archive", SMALL, `data-id="${p.id}"`)}` : ""}</div>` : ""}</li>`;
 }
 
+// The Events tab: what's next, what's later, and past ones.
 function homeHtml() {
   const active = state.data.parties.filter((p) => !p.archived);
   const [next, ...later] = active.filter(isFuture);
@@ -100,6 +105,7 @@ const partyFields = (p = { type: "Party", max_males: 0, max_females: 5, max_gues
   ${field("Party jobs link (optional)", "jobs_url", p.jobs_url, 'maxlength="500"')}
   ${photoField("to show behind it (optional)")}`;
 
+// Save an event and its photo.
 async function saveParty(form) {
   const image = await readPhoto(form);
   const { photo: _, ...body } = values(form);
@@ -117,6 +123,7 @@ const countCard = (title, numbers, note = "") => `<div class="${CARD} p-4! text-
   <div class="mt-3 grid grid-cols-3 gap-2">${[["total", "text-white"], ["girls", SIDES.female.text], ["guys", SIDES.male.text]].map(([label, color], i) =>
     `<p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400"><span class="block text-2xl font-black tabular-nums ${color}">${numbers[i]}</span>${label}</p>`).join("")}</div></div>`;
 
+// The guy and girl counts above the guest list.
 function totalsHtml() {
   const on = state.guests.filter((g) => !g.waitlisted);
   return [["Total on list", counts(on)], ["Your guests", counts(on.filter((g) => g.mine)), `${state.party.max_guests} max per brother`],
@@ -125,6 +132,7 @@ function totalsHtml() {
 
 const flag = (text, style) => `<span class="inline-block rounded px-1.5 py-0.5 text-xs font-semibold ${style}">${text}</span>`;
 
+// One guest, with any warnings and what this person can do about them.
 function guestHtml(g) {
   const { is_chair, is_staff, can_add } = state.data;
   return `<li class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-zinc-950/60 px-4 py-3 ${g.freshman || g.blacklisted ? "border-red-500" : SIDES[g.gender].row}">
@@ -142,6 +150,7 @@ function guestHtml(g) {
       ${is_chair || (can_add && g.mine && !g.checked_in) ? button("Remove", "remove-guest", `${LINK} text-xs`, `data-id="${g.id}"`) : ""}</div></li>`;
 }
 
+// The guest list and the waitlist, split into girls and guys.
 function listsHtml() {
   const words = search.trim().toLowerCase();
   const found = state.guests.filter((g) => !words || g.name.toLowerCase().includes(words) || g.added_by.toLowerCase().includes(words))
@@ -156,6 +165,7 @@ function listsHtml() {
   return column("male", false) + column("female", false) + column("male", true) + column("female", true);
 }
 
+// One party's page, or its front door screen.
 function partyHtml() {
   const { party: p, data } = state;
   const adding = data.can_add && (p.is_open || data.is_chair);
@@ -180,6 +190,7 @@ function partyHtml() {
 }
 
 /** Redraw the guests without touching the box someone might be typing in. */
+// Redraw only the lists and totals, so what's typed in the search stays.
 function updateLists() {
   const lists = document.getElementById("lists");
   if (!lists) return;
@@ -187,6 +198,7 @@ function updateLists() {
   document.getElementById("totals").innerHTML = totalsHtml();
 }
 
+// Do something to a guest, then redraw the lists.
 async function afterGuests(task, message = "") {
   const result = await task();
   if (dialog.open) dialog.close();
@@ -196,6 +208,7 @@ async function afterGuests(task, message = "") {
   return result;
 }
 
+// Add guests, and say what happened to each one.
 async function addGuests(guests) {
   const { added, waitlisted, blocked, arrived } = await send("POST", `/parties/${state.party.id}/guests`, { guests, door });
   if (dialog.open) dialog.close();
@@ -209,6 +222,7 @@ async function addGuests(guests) {
 }
 
 let lookupTimer;
+// Warn about a name while it's being typed, after a short pause.
 function warnAbout(name) {
   clearTimeout(lookupTimer);
   const box = document.getElementById("name-warning");
@@ -226,12 +240,14 @@ function warnAbout(name) {
 
 /* ---------- Pasting names and picking guy or girl ---------- */
 
+// The box for pasting a list of names, for a party or a saved group.
 function pasteDialog(groupId = null) {
   pasted = { names: [], groupId };
   dialogForm("read-names", "Paste names", `<p class="text-sm text-zinc-400">One name per line, or separated by commas. You'll pick guy or girl next.</p>
     ${textArea("Names", "names", "", 'required rows="8"')}`, { save: "Next" });
 }
 
+// The next step: guy or girl for each pasted name, guessed where it can be.
 function genderDialog() {
   const left = pasted.names.filter((n) => !n.gender).length;
   openDialog(`<form data-form="add-names" class="space-y-4"><h2 class="text-xl font-bold">Guy or girl?</h2>
@@ -258,6 +274,7 @@ const groupsHtml = () => `<p class="text-sm text-zinc-400 mb-4">Save people you 
 
 /* ---------- Page ---------- */
 
+// Draw the tabs and whatever is open. New members only get Events.
 export function render() {
   const { data } = state;
   const tabs = [["parties", "Events"], ...(data.view_only ? [] : [["sober", "Sober Duty"], ["payments", "Payments"]]), ...(data.can_add ? [["groups", "Your Groups"]] : []), ...setupTabs(data)];
@@ -269,6 +286,7 @@ export function render() {
   else view.innerHTML = { parties: homeHtml, groups: groupsHtml, payments: paymentsHtml, sober: soberHtml, ...Object.fromEntries(setupTabs(data).map(([key, , html]) => [key, html])) }[state.tab]();
 }
 
+// Go to another tab, checking for unsaved shifts first.
 async function openTab(tab) {
   if (unsavedShifts() && !confirm("Leave without saving the shifts?")) return;
   state.tab = tab;
@@ -398,6 +416,7 @@ setInterval(async () => {
   if (state.party?.id === id) updateLists();
 }, 8000);
 
+// Open the page, going back to the party in the address if there is one.
 async function start() {
   await refresh();
   const [, id, atDoor] = location.hash.match(/^#party-(\d+)(-door)?$/) ?? [];

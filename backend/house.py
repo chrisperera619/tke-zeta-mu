@@ -31,14 +31,17 @@ class SpotIn(BaseModel):
 
 
 class AssignIn(SpotIn):
+    """Who an admin is giving a job to, or nobody to leave it open."""
     brother_id: int | None
 
 
 class ClaimIn(BaseModel):
+    """Whether someone says they did their job."""
     done: bool
 
 
 class Mark(BaseModel):
+    """How it went for one person on one job."""
     spot_id: int
     brother_id: int  # Whoever has the job, or a new member who can do it with them.
     status: Literal["approve", "planned", "done", "missed", "excused"]
@@ -49,6 +52,7 @@ class MarksIn(BaseModel):
 
 
 class DatesIn(BaseModel):
+    """The first and last day to fill or clear."""
     first: date
     last: date
 
@@ -89,6 +93,7 @@ def check_job(conn, calendar, spot):
 
 
 def is_off(conn, calendar, day):
+    """Whether an admin made this a day off."""
     return conn.execute("SELECT 1 FROM house_days_off WHERE calendar_id = %s AND day = %s",
                         (calendar["id"], day)).fetchone() is not None
 
@@ -103,6 +108,7 @@ def has_little(conn, spot, brother_id):
 
 
 def mark_little(conn, spot, brother_id, status):
+    """Save how it went for a new member. No row means they haven't been marked."""
     if status in ("planned", "excused"):  # Nothing to excuse, because it never costs them points.
         conn.execute("DELETE FROM house_little_marks WHERE spot_id = %s AND brother_id = %s",
                      (spot["id"], brother_id))
@@ -114,6 +120,7 @@ def mark_little(conn, spot, brother_id, status):
 
 
 def little_status(conn, spot, brother_id):
+    """How it went for a new member, or "planned" if they haven't been marked."""
     row = conn.execute("SELECT status FROM house_little_marks WHERE spot_id = %s AND brother_id = %s",
                        (spot["id"], brother_id)).fetchone()
     return row["status"] if row else "planned"
@@ -123,6 +130,7 @@ def little_status(conn, spot, brother_id):
 
 @router.get("")
 def get_jobs(house: House | None = None, calendar: int | None = None, user=Depends(get_current_user)):
+    """Everything the House Jobs page shows for one calendar. Admins also get what they need to set it up."""
     is_admin = user["role"] == "admin"
     with get_db() as conn:
         me, now = find_brother(conn, user), today(conn)
@@ -191,6 +199,7 @@ def get_jobs(house: House | None = None, calendar: int | None = None, user=Depen
 
 @router.post("/calendars/{ident}/signup")
 def sign_up(ident: int, data: SpotIn, user=Depends(get_current_user)):
+    """Take an open job yourself."""
     with get_db() as conn:
         me = my_brother(conn, user)
         if not me:

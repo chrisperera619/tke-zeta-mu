@@ -16,6 +16,7 @@ RISK_LABELS = {"": "not a risk manager", "past": "a past risk manager (pays half
 
 
 class AmountIn(BaseModel):
+    """What social costs, in dollars."""
     amount: Decimal = Field(ge=0, le=100_000, decimal_places=2)
 
 
@@ -27,6 +28,7 @@ class PaymentIn(BaseModel):
 
 @router.get("")
 def get_payments(user=Depends(get_current_user)):
+    """What social costs, who has paid, and who can add guests. Everyone but new members can see it."""
     with get_db() as conn:
         cents = conn.execute("SELECT payment_cents FROM social_settings").fetchone()["payment_cents"]
         people = conn.execute(
@@ -42,6 +44,7 @@ def get_payments(user=Depends(get_current_user)):
 
 @router.put("")
 def set_amount(data: AmountIn, user=Depends(require_payment_editor)):
+    """Change what social costs. What people have paid stays the same."""
     with get_db() as conn:
         conn.execute("UPDATE social_settings SET payment_cents = %s", (int(data.amount * 100),))
         social_log(conn, user, f"Set the social payment to ${data.amount:.2f}")
@@ -59,6 +62,7 @@ def start_new_term(user=Depends(require_payment_editor)):
 
 @router.put("/{ident}")
 def set_payment(ident: int, data: PaymentIn, user=Depends(require_payment_editor)):
+    """Change what someone has paid, their risk manager status, or their social privileges."""
     if data.paid is None and data.risk_manager is None and data.privileges is None:
         raise HTTPException(status_code=400, detail="Nothing to change.")
     with get_db() as conn:

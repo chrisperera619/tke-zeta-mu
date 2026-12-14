@@ -30,6 +30,7 @@ Role = Literal["officer", "risk", "brother"]
 
 
 class DateIn(BaseModel):
+    """A date that needs people sober, and how many of each."""
     held_on: date
     type: Literal["Party", "Social", "Semi", "Bros Only", "Off Night"]
     notes: str = Field(default="", max_length=100)
@@ -39,17 +40,20 @@ class DateIn(BaseModel):
 
 
 class SpotIn(BaseModel):
+    """Who an admin or social chair is putting on a spot, or nobody to open it up."""
     role: Role
     seat: int = Field(ge=1, le=50)
     brother_id: int | None
 
 
 class PickIn(BaseModel):
+    """Which spots to fill at random. `again` starts them over."""
     role: Role
     again: bool = False
 
 
 class PeopleIn(BaseModel):
+    """Who can be picked as an officer or risk manager, now and in the past."""
     prytanis: int | None = None
     exec: list[int] = Field(max_length=100)
     risk: list[int] = Field(max_length=100)
@@ -58,6 +62,7 @@ class PeopleIn(BaseModel):
 
 
 class PasteIn(BaseModel):
+    """Rows copied from the chapter's sober sheet."""
     text: str = Field(min_length=1, max_length=200_000)
 
 
@@ -70,6 +75,7 @@ def get_date(conn, ident):
 
 
 def label(night):
+    """A date for the history, like "Party on 9/12"."""
     return f"{night['type']} on {short(night['held_on'])}"
 
 
@@ -105,6 +111,7 @@ def pick(conn, night, role):
 
 @router.get("")
 def get_sober(user=Depends(get_current_user)):
+    """Every date with who is on it, and the people who can be put on one."""
     with get_db() as conn:
         dates = conn.execute("SELECT * FROM sober_dates ORDER BY held_on, id").fetchall()
         spots = conn.execute("SELECT * FROM sober_spots ORDER BY date_id, role, seat").fetchall()
@@ -125,6 +132,7 @@ def get_sober(user=Depends(get_current_user)):
 
 @router.post("/dates")
 def add_date(data: DateIn, user=Depends(require_social_chair)):
+    """Add a date. Officers and risk managers are picked right away if it isn't in the past."""
     with get_db() as conn:
         night = {**data.model_dump(), "notes": data.notes.strip()}
         night["id"] = insert(conn, "sober_dates", night)
@@ -137,6 +145,10 @@ def add_date(data: DateIn, user=Depends(require_social_chair)):
 
 @router.put("/dates/{ident}")
 def edit_date(ident: int, data: DateIn, user=Depends(require_social_chair)):
+    """Change a date.
+
+    Extra spots are dropped, and open officer and risk manager spots are filled if it isn't in the past.
+    """
     with get_db() as conn:
         before = get_date(conn, ident)
         night = {**data.model_dump(), "notes": data.notes.strip()}
@@ -160,6 +172,7 @@ def edit_date(ident: int, data: DateIn, user=Depends(require_social_chair)):
 
 @router.delete("/dates/{ident}")
 def delete_date(ident: int, user=Depends(require_social_chair)):
+    """Delete a date and everyone on it."""
     with get_db() as conn:
         night = get_date(conn, ident)
         conn.execute("DELETE FROM sober_dates WHERE id = %s", (ident,))
@@ -205,6 +218,7 @@ def pick_spots(ident: int, data: PickIn, user=Depends(require_social_chair)):
 
 @router.put("/people")
 def save_people(data: PeopleIn, user=Depends(require_social_chair)):
+    """Save the exec board and risk managers. Spots already filled don't change."""
     rows = [(data.prytanis, "prytanis")] if data.prytanis else []
     rows += [(ident, role) for role in ("exec", "past_exec", "risk", "past_risk") for ident in getattr(data, role)]
     if len({ident for ident, _ in rows}) != len(rows):

@@ -36,6 +36,7 @@ export async function startLive() {
   }
 }
 
+// Take in news from the server, and only redraw what changed.
 async function update(next) {
   const before = live;
   live = next;
@@ -69,12 +70,14 @@ const askAgain = () => {
 };
 
 /** Change the live session. Drops the request that was waiting, so old news can't overwrite this. */
+// Tell the server what the rush chair did, and stop waiting for older news.
 async function post(path, body) {
   const result = await send("POST", `/live/${path}`, body);
   asking?.abort();
   return result;
 }
 
+// The banner on every tab while a vote is going on.
 export function liveBanner() {
   const el = document.getElementById("app-banner");
   const show = live.active && !voting && !isPresenting();
@@ -85,12 +88,14 @@ export function liveBanner() {
 
 /* ---------- Screens ---------- */
 
+// The voting screen, or the one the rush chair presents from.
 export function liveHtml() {
   return isPresenting() ? presenterHtml() : `${button("← Leave voting", "leave", `${PLAIN} mb-4`)}<div id="vote-panel" aria-live="polite"></div>`;
 }
 
 const VOTES = [["Bid", "bg-emerald-700 hover:bg-emerald-600"], ["Abstain", "bg-zinc-700 hover:bg-zinc-600"], ["No Bid", "bg-red-700 hover:bg-red-600"]];
 
+// What a brother votes on: the rushee, and the buttons while voting is open.
 function voterHtml() {
   if (!live.active) return `<div class="${CARD} text-center py-16"><p class="text-xl font-bold mb-2">Waiting for the presentation</p><p class="text-zinc-400">Keep this open. It'll change by itself when a rush chair starts.</p></div>`;
   const vote = live.my_vote ?? "Abstain";
@@ -111,6 +116,7 @@ function voterHtml() {
 const order = () => round(presenting).rushees;
 const place = () => order().findIndex((r) => r.id === live.rushee_id);
 
+// The big screen: the rushee with everything about them, and arrows to the next one.
 function presenterHtml() {
   const r = shown;
   const answers = state.data.questions.filter((q) => r.answers[q.id]);
@@ -136,6 +142,7 @@ function presenterHtml() {
         <div id="vote-panel"></div></aside></div>`;
 }
 
+// The rush chair's side of it: the timer, the votes so far and the result.
 function controlsHtml() {
   const counts = live.counts ?? { Bid: 0, "No Bid": 0, Abstain: 0 };
   const decision = order()[place()]?.decision;
@@ -152,6 +159,7 @@ function controlsHtml() {
       ${button("Reset votes", "reset-vote", "text-red-400 hover:text-red-300 text-xs font-semibold")}</div></div>`}</div>`;
 }
 
+// Redraw only the voting part, so typing and scrolling aren't lost.
 export function updateLive() {
   const panel = document.getElementById("vote-panel");
   if (panel) panel.innerHTML = isPresenting() ? controlsHtml() : voterHtml();
@@ -164,6 +172,7 @@ setInterval(() => {
 
 /* ---------- Buttons ---------- */
 
+// Put a rushee on everyone's screen.
 async function showOnScreen(id) {
   shown = await send("GET", `/rushees/${id}`);
   live = await post("show", { round_id: presenting, rushee_id: id });
@@ -173,6 +182,7 @@ async function showOnScreen(id) {
 }
 
 /** Leave whichever live screen is open. */
+// Leave the voting screen. If they're presenting, that ends it for everyone.
 export async function stopLive() {
   if (isPresenting()) {
     presenting = null;
@@ -184,6 +194,7 @@ export async function stopLive() {
   }
 }
 
+// Change how long voting lasts, or how many people are there.
 export async function changeVote(el) {
   const value = Math.round(Number(el.value));
   if (el.dataset.what === "seconds") seconds = Math.min(600, Math.max(1, value || 10));
@@ -195,6 +206,7 @@ export async function changeVote(el) {
   updateLive();
 }
 
+// Do something that changes the result, then get the decisions again.
 async function settle(task) {
   live = await task();
   if (live.open) endsAt = Date.now() + live.seconds_left * 1000;

@@ -13,6 +13,7 @@ TABS = {
 
 
 def read_date(text):
+    """A date like 9/12/26 or 9/12/2026, or None if it isn't one."""
     match = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})", text)
     if not match:
         return None

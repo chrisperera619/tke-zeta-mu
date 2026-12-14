@@ -13,6 +13,7 @@ BLANK = {"", "-", "—", "–", "n/a", "na", "none", "open", "tbd", "x"}
 
 
 def clock(hour, minute, half):
+    """A time as 24 hour "HH:MM", from the hour, minute and "a" or "p"."""
     return f"{hour % 12 + (12 if half == 'p' else 0):02}:{minute:02}"
 
 
@@ -39,6 +40,7 @@ def read_times(text):
 
 
 def simple(text):
+    """Text with only lowercase letters, numbers and single spaces, to compare names with."""
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
 

@@ -8,6 +8,7 @@ const short = (days) => days.map((d) => WEEKDAYS[d].slice(0, 3)).join(", ");
 
 /* ---------- Points ---------- */
 
+// The Points tab: how many jobs everyone had, how they went, and points added by hand.
 export function pointsHtml() {
   const { brothers, adjustments, roster, can_edit, calendar, terms } = state.data;
   const jobs = everyone();
@@ -30,6 +31,7 @@ export function pointsHtml() {
 
 /* ---------- Setup ---------- */
 
+// The list of jobs this house has.
 function jobsHtml() {
   const { jobs } = state.data;
   return `<section class="${CARD} mb-6 text-sm"><div class="mb-3 flex flex-wrap items-center gap-3"><h2 class="grow text-lg font-bold">Jobs (${jobs.length})</h2>${button("Add job", "new-job", PRIMARY)}</div>
@@ -37,6 +39,7 @@ function jobsHtml() {
       <p class="text-xs text-zinc-400">${esc(j.description)}</p></div>${button("Edit", "edit-job", SMALL, `data-id="${j.id}" aria-label="Edit ${esc(j.name)}"`)}</li>`).join("")}</ul></section>`;
 }
 
+// Who gets jobs in this house.
 function rosterHtml() {
   const { brothers, roster, house } = state.data;
   const group = brothers.filter((b) => !b.new_member && !isAway(b.id));
@@ -55,6 +58,7 @@ function rosterHtml() {
     <button class="${PRIMARY}">Save list</button></form>`;
 }
 
+// Everything admins set up for a house, starting with its term.
 export function setupHtml() {
   const { calendar: c, terms } = state.data;
   if (!c) return `<section class="${CARD}"><h2 class="mb-2 text-lg font-bold">Start ${houseLabel()} jobs</h2><p class="mb-4 text-sm text-zinc-400">Pick the dates for the term. The jobs from your spreadsheet are added for you, then you pick who's on the list.</p>${button("New term", "new-calendar", PRIMARY)}</section>`;
@@ -65,6 +69,7 @@ export function setupHtml() {
     ${c.closed ? "" : rosterHtml() + jobsHtml()}`;
 }
 
+// The box for starting or changing a term.
 function calendarDialog(c) {
   const { terms, typed_terms: typed } = state.data;
   const number = (label, name, value, extra) => field(label, name, value, `type="number" step="1" required ${extra}`);
@@ -78,6 +83,7 @@ function calendarDialog(c) {
     ${!c && state.data.calendar ? '<p class="text-xs text-zinc-400">The jobs and people from last time are copied over.</p>' : ""}`, { id: c?.id ?? "" });
 }
 
+// The box for adding or changing a job.
 function jobDialog(job) {
   const v = job ?? { name: "", description: "", days: [] };
   dialogForm("job", job ? `Edit ${esc(job.name)}` : "Add job", `

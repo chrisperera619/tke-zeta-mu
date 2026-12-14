@@ -16,6 +16,7 @@ router = APIRouter(prefix="/api/jobs")
 
 
 class CalendarIn(BaseModel):
+    """A term for one house: its dates, and what a done or missed job is worth."""
     name: str = Field(min_length=1, max_length=60, pattern=r"\S")
     term: Term
     starts_on: date
@@ -33,12 +34,14 @@ class ClosedIn(BaseModel):
 
 
 class JobIn(BaseModel):
+    """A job, and the weekdays it's done on."""
     name: str = Field(min_length=1, max_length=80, pattern=r"\S")
     description: str = Field(default="", max_length=500)
     days: set[int] = Field(min_length=1)
 
 
 class PeopleIn(BaseModel):
+    """Everyone on this house's list."""
     brother_ids: list[int] = Field(max_length=1000)
 
 
@@ -48,10 +51,12 @@ class DayOffIn(BaseModel):
 
 
 class PointsIn(BaseModel):
+    """Extra points an admin gives someone by hand."""
     points: int = Field(ge=-10000, le=10000)
 
 
 def calendar_values(data):
+    """Check a calendar's dates, and tidy it up to save."""
     if data.ends_on < data.starts_on:
         raise bad("The last day has to be after the first day.")
     if (data.ends_on - data.starts_on).days > 200:
@@ -60,6 +65,7 @@ def calendar_values(data):
 
 
 def job_values(data):
+    """Check a job's days, and tidy it up to save."""
     days = sorted(data.days & set(range(7)))
     if not days:
         raise bad("Pick at least one day of the week.")
@@ -67,10 +73,12 @@ def job_values(data):
 
 
 def title(calendar):
+    """A calendar's name for the history, like "Big House A Term"."""
     return f"{HOUSES[calendar['house']]} {calendar['name']}"
 
 
 def get_job(conn, ident):
+    """A job and its calendar, locked so nobody else can change it meanwhile."""
     job = conn.execute("SELECT * FROM house_jobs WHERE id = %s", (ident,)).fetchone()
     if not job:
         raise bad("That job is gone. Refresh the page.", 404)
@@ -79,6 +87,7 @@ def get_job(conn, ident):
 
 @router.post("/calendars")
 def add_calendar(data: NewCalendarIn, user=Depends(require_admin)):
+    """Start a term. Jobs and people are copied from that house's last one."""
     values = calendar_values(data)
     with get_db() as conn:
         # Start with the same jobs and people as last time.
@@ -105,6 +114,7 @@ def add_calendar(data: NewCalendarIn, user=Depends(require_admin)):
 
 @router.put("/calendars/{ident}")
 def edit_calendar(ident: int, data: CalendarIn, user=Depends(require_admin)):
+    """Change a term's name, dates or points. Refuses dates that would drop jobs people have."""
     values = calendar_values(data)
     with get_db() as conn:
         before = open_calendar(conn, ident)
@@ -133,6 +143,7 @@ def close_calendar(ident: int, data: ClosedIn, user=Depends(require_admin)):
 
 @router.delete("/calendars/{ident}")
 def remove_calendar(ident: int, user=Depends(require_admin)):
+    """Delete a term, its jobs and all the points from it."""
     with get_db() as conn:
         name = delete(conn, "house_calendars", ident, "name")
         log(conn, user, f"Deleted the jobs calendar {name} and its points")
@@ -141,6 +152,7 @@ def remove_calendar(ident: int, user=Depends(require_admin)):
 
 @router.post("/calendars/{ident}/jobs")
 def add_job(ident: int, data: JobIn, user=Depends(require_admin)):
+    """Add a job to a term."""
     values = job_values(data)
     with get_db() as conn:
         calendar = open_calendar(conn, ident)
@@ -162,6 +174,7 @@ def edit_job(ident: int, data: JobIn, user=Depends(require_admin)):
 
 @router.delete("/jobs/{ident}")
 def remove_job(ident: int, user=Depends(require_admin)):
+    """Delete a job, and the points people got from it."""
     with get_db() as conn:
         job, calendar = get_job(conn, ident)
         delete(conn, "house_jobs", ident, "name")
@@ -203,6 +216,7 @@ def set_roster(ident: int, data: PeopleIn, user=Depends(require_admin)):
 
 @router.put("/calendars/{ident}/day-off")
 def set_day_off(ident: int, data: DayOffIn, user=Depends(require_admin)):
+    """Make a day off, when nobody gains or loses points, or undo that."""
     with get_db() as conn:
         calendar = open_calendar(conn, ident)
         if not calendar["starts_on"] <= data.day <= calendar["ends_on"]:

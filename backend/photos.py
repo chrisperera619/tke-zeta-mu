@@ -20,11 +20,13 @@ MAX_THUMB = 150_000
 
 
 class PhotoIn(BaseModel):
+    """A photo at two sizes, as base64 text. The browser makes both."""
     full: str = Field(max_length=MAX_FULL * 4 // 3 + 100)
     thumb: str = Field(max_length=MAX_THUMB * 4 // 3 + 100)
 
 
 def decode(text):
+    """Turn the text back into a photo, and make sure it's really a JPEG."""
     try:
         data = base64.b64decode(text, validate=True)
     except binascii.Error:
@@ -50,6 +52,7 @@ def replace_photo(conn, area, table, ident, photo):
 
 
 def delete_with_photo(conn, table, ident):
+    """Delete a row and the photo that went with it. Returns the deleted row."""
     row = conn.execute(f"DELETE FROM {table} WHERE id = %s RETURNING *", (ident,)).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="That item no longer exists. Refresh the page.")
@@ -59,6 +62,7 @@ def delete_with_photo(conn, table, ident):
 
 @router.get("/{key}")
 def get_photo(key: str, thumb: bool = False, user=Depends(get_current_user)):
+    """Send a photo, if this person is allowed to see it. Blacklist photos are only for social staff."""
     column = "thumb" if thumb else "full_size"
     with get_db() as conn:
         row = conn.execute(f"SELECT area, {column} AS data FROM photos WHERE id = %s", (key,)).fetchone()

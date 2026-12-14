@@ -21,23 +21,27 @@ TIME = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 
 
 class JobIn(BaseModel):
+    """A kind of party job, and how many people it needs at once."""
     id: int | None = None
     title: str = Field(**NAME)
     spots: Literal[1, 2]
 
 
 class SlotIn(BaseModel):
+    """A time slot for party jobs."""
     id: int | None = None
     start_time: str = Field(pattern=TIME)
     end_time: str = Field(pattern=TIME)
 
 
 class SetupIn(BaseModel):
+    """The whole list of jobs and time slots, in order."""
     jobs: list[JobIn] = Field(max_length=100)
     slots: list[SlotIn] = Field(max_length=24)
 
 
 class Shift(BaseModel):
+    """One person doing one job in one time slot."""
     job_id: int
     slot_id: int
     spot: int = Field(ge=0, le=1)
@@ -45,22 +49,26 @@ class Shift(BaseModel):
 
 
 class ShiftsIn(BaseModel):
+    """A party's whole schedule: jobs, the president and who is sober."""
     shifts: list[Shift] = Field(max_length=5000)
     president_id: int | None = None
     sober: list[int] = Field(max_length=200)
 
 
 class PasteIn(BaseModel):
+    """A schedule copied from a spreadsheet."""
     text: str = Field(min_length=1, max_length=200_000)
 
 
 class BlacklistIn(BaseModel):
+    """Someone who can't come in, other names they go by, and why."""
     name: str = Field(**NAME)
     aka: list[str] = Field(default=[], max_length=30)
     reason: str = Field(default="", max_length=500)
 
 
 class RosterIn(BaseModel):
+    """Names to add to a class year, from 1 for freshmen to 4 for seniors."""
     names: list[str] = Field(min_length=1, max_length=5000)
     class_year: int = Field(ge=1, le=4)
 
@@ -70,6 +78,7 @@ class YearIn(BaseModel):
 
 
 class GroupIn(BaseModel):
+    """A group of people. `shared` ones are for the whole chapter, like a sorority's roster."""
     name: str = Field(min_length=1, max_length=60, pattern=r"\S")
     kind: Literal["fraternity", "sorority", "school", "other"] = "other"
     one_gender: bool = False
@@ -86,15 +95,18 @@ class MembersIn(BaseModel):
 
 
 class PersonIn(BaseModel):
+    """Someone's Social position."""
     social_role: Literal["", "social", "hypophetes", "chair"]
 
 
 def get_jobs_and_slots(conn):
+    """The party jobs and the time slots, each in order."""
     return (conn.execute("SELECT * FROM party_jobs ORDER BY position, id").fetchall(),
             conn.execute("SELECT * FROM party_slots ORDER BY position, id").fetchall())
 
 
 def get_people(conn):
+    """Every approved account, for the People tab and picking who does what."""
     return conn.execute(
         f"""
         SELECT u.id, u.name, u.email, u.role, u.social_role, u.risk_manager, {HAS_PAID} AS has_paid
@@ -150,6 +162,7 @@ def save_list(conn, table, rows):
 
 @router.put("/jobs")
 def save_jobs(data: SetupIn, user=Depends(require_social_chair)):
+    """Save the jobs and time slots every party uses. Shifts for ones that are gone go too."""
     if any(in_order(s.end_time) <= in_order(s.start_time) for s in data.slots):
         raise HTTPException(status_code=400, detail="Each time slot has to end after it starts.")
     with get_db() as conn:
@@ -162,6 +175,7 @@ def save_jobs(data: SetupIn, user=Depends(require_social_chair)):
 
 @router.get("/parties/{ident}/shifts")
 def get_shifts(ident: int, user=Depends(require_social_chair)):
+    """Who is doing what at a party."""
     with get_db() as conn:
         party = get_party(conn, ident)
         shifts = conn.execute(
@@ -172,6 +186,7 @@ def get_shifts(ident: int, user=Depends(require_social_chair)):
 
 @router.put("/parties/{ident}/shifts")
 def save_shifts(ident: int, data: ShiftsIn, user=Depends(require_social_chair)):
+    """Replace a party's whole schedule."""
     try:
         with get_db() as conn:
             party = get_party(conn, ident, lock=True)
@@ -225,6 +240,7 @@ def blacklist_values(conn, data, ident=None):
 
 @router.post("/blacklist")
 def add_to_blacklist(data: BlacklistIn, user=Depends(require_social_chair)):
+    """Add someone to the blacklist."""
     with get_db() as conn:
         values = blacklist_values(conn, data)
         ident = insert(conn, "blacklist", {**values, "added_by": user["name"]})
@@ -234,6 +250,7 @@ def add_to_blacklist(data: BlacklistIn, user=Depends(require_social_chair)):
 
 @router.put("/blacklist/{ident}")
 def edit_blacklist(ident: int, data: BlacklistIn, user=Depends(require_social_chair)):
+    """Change someone's blacklist entry."""
     with get_db() as conn:
         values = blacklist_values(conn, data, ident)
         update(conn, "blacklist", ident, values)
@@ -243,6 +260,7 @@ def edit_blacklist(ident: int, data: BlacklistIn, user=Depends(require_social_ch
 
 @router.delete("/blacklist/{ident}")
 def remove_from_blacklist(ident: int, user=Depends(require_social_chair)):
+    """Take someone off the blacklist, and delete their photo."""
     with get_db() as conn:
         social_log(conn, user, f"Removed {delete_with_photo(conn, 'blacklist', ident)['name']} from the blacklist")
     return {"id": ident}
@@ -250,6 +268,7 @@ def remove_from_blacklist(ident: int, user=Depends(require_social_chair)):
 
 @router.put("/blacklist/{ident}/photo")
 def set_blacklist_photo(ident: int, data: PhotoIn, user=Depends(require_social_chair)):
+    """Add or change the photo on a blacklist entry."""
     with get_db() as conn:
         return replace_photo(conn, "blacklist", "blacklist", ident, data)
 
@@ -268,6 +287,7 @@ def new_names(names, taken):
 
 @router.post("/roster")
 def add_to_roster(data: RosterIn, user=Depends(require_social_chair)):
+    """Add names to a class year, skipping any already on a list."""
     with get_db() as conn:
         names = new_names(data.names, [r["name"] for r in conn.execute("SELECT name FROM class_roster").fetchall()])
         with conn.cursor() as cur:
@@ -280,6 +300,7 @@ def add_to_roster(data: RosterIn, user=Depends(require_social_chair)):
 
 @router.post("/roster/advance")
 def advance_years(user=Depends(require_social_chair)):
+    """Move everyone up a year, for the start of a school year. Seniors are removed."""
     with get_db() as conn:
         gone = conn.execute("DELETE FROM class_roster WHERE class_year = 4").rowcount
         conn.execute("UPDATE class_roster SET class_year = class_year + 1")
@@ -289,6 +310,7 @@ def advance_years(user=Depends(require_social_chair)):
 
 @router.delete("/roster/year/{year}")
 def clear_year(year: Literal["1", "2", "3", "4"], user=Depends(require_social_chair)):
+    """Remove everyone in one class year."""
     with get_db() as conn:
         gone = conn.execute("DELETE FROM class_roster WHERE class_year = %s", (int(year),)).rowcount
         social_log(conn, user, f"Cleared all {gone} from the {CLASS_YEARS[int(year)]} list")
@@ -297,6 +319,7 @@ def clear_year(year: Literal["1", "2", "3", "4"], user=Depends(require_social_ch
 
 @router.put("/roster/{ident}")
 def move_year(ident: int, data: YearIn, user=Depends(require_social_chair)):
+    """Move someone to another class year."""
     with get_db() as conn:
         update(conn, "class_roster", ident, {"class_year": data.class_year})
     return {"id": ident}
@@ -304,6 +327,7 @@ def move_year(ident: int, data: YearIn, user=Depends(require_social_chair)):
 
 @router.delete("/roster/{ident}")
 def remove_from_roster(ident: int, user=Depends(require_social_chair)):
+    """Remove someone from the class list."""
     with get_db() as conn:
         if not conn.execute("DELETE FROM class_roster WHERE id = %s", (ident,)).rowcount:
             raise HTTPException(status_code=404, detail=GONE)
@@ -312,6 +336,7 @@ def remove_from_roster(ident: int, user=Depends(require_social_chair)):
 
 @router.put("/a-term")
 def set_a_term(data: FlagIn, user=Depends(require_social_chair)):
+    """Turn the freshman warning on or off."""
     with get_db() as conn:
         conn.execute("UPDATE social_settings SET a_term = %s", (data.on,))
         social_log(conn, user, f"Turned the freshman warning {'on' if data.on else 'off'}")
@@ -323,6 +348,7 @@ def set_a_term(data: FlagIn, user=Depends(require_social_chair)):
 # can keep their own groups of guests they often bring.
 
 def check_group(conn, ident, user):
+    """A group this person can change: their own, or a shared one if they're a chair."""
     group = conn.execute("SELECT * FROM guest_groups WHERE id = %s FOR UPDATE", (ident,)).fetchone()
     if not group or group["owner_id"] not in (None, user["id"]):
         raise HTTPException(status_code=404, detail=GONE)
@@ -332,6 +358,7 @@ def check_group(conn, ident, user):
 
 
 def group_values(conn, data, owner, ident=None):
+    """Check a group's name isn't taken, and tidy it up to save."""
     name = tidy(data.name)
     for other in conn.execute("SELECT id, name FROM guest_groups WHERE owner_id IS NOT DISTINCT FROM %s::int",
                               (owner,)).fetchall():
@@ -343,6 +370,7 @@ def group_values(conn, data, owner, ident=None):
 
 @router.post("/groups")
 def add_group(data: GroupIn, user=Depends(get_current_user)):
+    """Make a group for yourself, or a shared one if you're a chair."""
     if data.shared:
         require_social_chair(user)
     owner = None if data.shared else user["id"]
@@ -355,6 +383,7 @@ def add_group(data: GroupIn, user=Depends(get_current_user)):
 
 @router.put("/groups/{ident}")
 def edit_group(ident: int, data: GroupIn, user=Depends(get_current_user)):
+    """Change a group's name or kind."""
     with get_db() as conn:
         group = check_group(conn, ident, user)
         update(conn, "guest_groups", ident, group_values(conn, data, group["owner_id"], ident))
@@ -363,6 +392,7 @@ def edit_group(ident: int, data: GroupIn, user=Depends(get_current_user)):
 
 @router.delete("/groups/{ident}")
 def delete_group(ident: int, user=Depends(get_current_user)):
+    """Delete a group and everyone in it."""
     with get_db() as conn:
         group = check_group(conn, ident, user)
         conn.execute("DELETE FROM guest_groups WHERE id = %s", (ident,))
@@ -373,6 +403,7 @@ def delete_group(ident: int, user=Depends(get_current_user)):
 
 @router.post("/groups/{ident}/members")
 def add_members(ident: int, data: MembersIn, user=Depends(get_current_user)):
+    """Add people to a group, skipping any already in it."""
     with get_db() as conn:
         group = check_group(conn, ident, user)
         if group["owner_id"] is not None and any(not m.gender for m in data.members):
@@ -392,6 +423,7 @@ def add_members(ident: int, data: MembersIn, user=Depends(get_current_user)):
 
 @router.delete("/groups/members/{ident}")
 def remove_member(ident: int, user=Depends(get_current_user)):
+    """Take someone out of a group."""
     with get_db() as conn:
         member = conn.execute("SELECT group_id FROM guest_group_members WHERE id = %s", (ident,)).fetchone()
         if not member:
@@ -405,6 +437,7 @@ def remove_member(ident: int, user=Depends(get_current_user)):
 
 @router.get("/stats/{ident}")
 def get_stats(ident: int, user=Depends(require_social_chair)):
+    """How a party went: who came, when, and who brought the most."""
     with get_db() as conn:
         get_party(conn, ident)
         guests = conn.execute(
@@ -437,6 +470,7 @@ def get_stats(ident: int, user=Depends(require_social_chair)):
 
 @router.put("/people/{ident}")
 def set_person(ident: int, data: PersonIn, user=Depends(require_social_chair)):
+    """Change someone's Social position. Never your own."""
     if ident == user["id"]:
         raise HTTPException(status_code=400, detail="You cannot change your own access")
     with get_db() as conn:

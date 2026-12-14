@@ -8,18 +8,22 @@ YEARS = ("Freshman", "Sophomore", "Junior", "Senior")
 
 
 class ImportProblem(ValueError):
+    """Something in the pasted text that the person can fix. The message is shown to them."""
     pass
 
 
 def read_grid(text):
+    """Pasted spreadsheet text as rows of cells."""
     return [[cell.strip() for cell in row] for row in csv.reader(io.StringIO(text), delimiter="\t")]
 
 
 def cell(row, index):
+    """A cell, or nothing if the row is too short."""
     return row[index] if index < len(row) else ""
 
 
 def number(row, index, label):
+    """A cell as a whole number. Blank and "-" are 0."""
     raw = cell(row, index).replace(",", "")
     if raw in ("", "-"):
         return 0
@@ -30,14 +34,17 @@ def number(row, index, label):
 
 
 def find_cells(grid, text):
+    """The (row, column) of every cell with exactly this text."""
     return [(r, c) for r, row in enumerate(grid) for c, value in enumerate(row) if value == text]
 
 
 def normalize(name):
+    """A name in a form that matches however the sheet typed it."""
     return name.replace("’", "'").strip().lower()
 
 
 def parse_inputs(text):
+    """Read the Inputs tab: the brothers, and their points for each term and column."""
     grid = read_grid(text)
     header_at = next(
         (i for i, row in enumerate(grid) if "Last Name" in row and "A-Total" in row), None)
@@ -118,6 +125,7 @@ def parse_inputs(text):
 
 
 def parse_positions(grid, by_name, warnings):
+    """Read the chair positions and who holds them. Problems become warnings, not errors."""
     anchors = {}
     for label in ("Position", "AB Positions", "AB Points", "CD Positions", "CD Points"):
         found = find_cells(grid, label)

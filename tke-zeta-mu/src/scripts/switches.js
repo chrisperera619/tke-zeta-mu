@@ -7,6 +7,7 @@ export const requests = () => state.data.requests ?? [];
 const asked = (s) => requests().some((r) => r.spot_id === s.id && r.brother_id === state.data.me);
 
 /** Each page gives its own way to save and to name a job, and any extra rule for who can take one. */
+// The parts of switching both pages use. Each page says how to send, redraw and name its own jobs.
 export function switching({ send, change, label, allowed }) {
   const path = (id) => `/spots/${id}/request`;
   const name = (id) => person(id)?.last_name ?? "Someone";

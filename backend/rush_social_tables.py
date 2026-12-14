@@ -201,6 +201,7 @@ TABLES = """
 
 
 def create_tables(cur):
+    """Make the tables, and add the starting interview questions the first time."""
     cur.execute(TABLES)
     # The settings row only exists after the first run, so the starting questions are added once.
     cur.execute("INSERT INTO social_settings (id) VALUES (1) ON CONFLICT DO NOTHING")

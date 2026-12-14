@@ -28,5 +28,6 @@ def house_points(conn):
 
 
 def house_terms(conn):
+    """The (term, category) pairs that have a jobs calendar."""
     return {(r["term"], r["house"])
             for r in conn.execute("SELECT DISTINCT term, house FROM house_calendars").fetchall()}

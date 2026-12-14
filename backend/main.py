@@ -1,3 +1,8 @@
+"""Where the website's server starts: accounts, logging in, and putting every other part together.
+
+Each tab has its own file with a router, and they're all added near the bottom. The finished pages are
+served from here too, so the whole website is one program at one address.
+"""
 import os
 import secrets
 import psycopg
@@ -55,6 +60,7 @@ class RoleRequest(BaseModel):
 
 @app.post("/api/signup")
 def signup(data: SignUpRequest):
+    """Make an account. It can't log in until an admin approves it."""
     hashed = password_hash.hash(data.password)
     try:
         with get_db() as conn:
@@ -69,6 +75,7 @@ def signup(data: SignUpRequest):
 
 @app.post("/api/login")
 def login(data: LoginRequest, response: Response):
+    """Check the password and start a session, kept in a cookie the page's scripts can't read for 30 days."""
     with get_db() as conn:
         user = conn.execute(
             "SELECT * FROM users WHERE email = %s",
@@ -100,6 +107,7 @@ def login(data: LoginRequest, response: Response):
 
 @app.post("/api/logout")
 def logout(response: Response, session_token: str | None = Cookie(default=None)):
+    """End this session, and clear the cookie."""
     if session_token:
         with get_db() as conn:
             conn.execute("DELETE FROM sessions WHERE token = %s", (session_token,))
@@ -115,10 +123,12 @@ def logout(response: Response, session_token: str | None = Cookie(default=None))
 
 @app.get("/api/me")
 def me(user=Depends(get_current_user)):
+    """Who is logged in. Every page asks for this first, to know what to show."""
     return user
 
 @app.get("/api/admin/users")
 def list_all_users(user=Depends(get_current_user)):
+    """Every account, with the ones waiting for approval first. Admins only."""
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     with get_db() as conn:
@@ -129,6 +139,7 @@ def list_all_users(user=Depends(get_current_user)):
 
 @app.post("/api/admin/approve/{user_id}")
 def approve_user(user_id: int, new_member: bool = False, user=Depends(get_current_user)):
+    """Let a new account in, as a regular or a new member. Admins only."""
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     with get_db() as conn:
@@ -141,6 +152,7 @@ def approve_user(user_id: int, new_member: bool = False, user=Depends(get_curren
 
 @app.put("/api/admin/users/{user_id}/role")
 def set_user_role(user_id: int, data: RoleRequest, user=Depends(require_admin)):
+    """Change someone's website access. Admins only, and never their own."""
     # Not being able to change your own also means there's always an admin left.
     if user_id == user["id"]:
         raise HTTPException(status_code=400, detail="You cannot change your own access")
@@ -157,6 +169,7 @@ def set_user_role(user_id: int, data: RoleRequest, user=Depends(require_admin)):
 
 @app.delete("/api/admin/users/{user_id}")
 def delete_user(user_id: int, user=Depends(get_current_user)):
+    """Delete an account, or turn down a new one. Their place on the brother list stays. Admins only."""
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     if user_id == user["id"]:

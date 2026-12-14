@@ -47,6 +47,7 @@ const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 const unsaved = () => edits.size > 0 || Object.keys(votes).length > 0;
 const termLabel = (key) => data.terms.find((t) => t.key === key).label;
 
+// "2026-12-14" as 12/14/26, or written out in full.
 function day(iso, long = false) {
   const [y, m, d] = iso.split("-").map(Number);
   return long
@@ -54,6 +55,7 @@ function day(iso, long = false) {
     : `${m}/${d}/${String(y).slice(2)}`;
 }
 
+// Get this page's events and excusals again. Opens on the term of the latest event.
 async function refresh() {
   [data, excusals] = await Promise.all([request("GET", `/${kind}`), send("GET", `/api/excusals/${kind}`)]);
   const past = data.sessions.filter((s) => s.held_on <= data.today);
@@ -77,6 +79,7 @@ async function change(action, success) {
 
 /* ---------- Tabs ---------- */
 
+// Check before throwing away attendance that hasn't been saved. Returns false if they want to stay.
 function leaveEdits() {
   if (unsaved() && !confirm("You have unsaved attendance. Leave without saving it?")) return false;
   edits = new Map();
@@ -97,6 +100,7 @@ tabsEl.addEventListener("click", (e) => {
   render();
 });
 
+// Draw the tabs and whichever one is open.
 function render() {
   if (admin) { renderSettings(); return; }
   const tabs = [["totals", "Totals"], ["events", isParty ? "Work Parties" : "Meetings"]];
@@ -117,6 +121,7 @@ function render() {
 const empty = () => `<p class="${CARD} text-zinc-400">No ${EVENTS} yet.${data.can_edit
   ? ` Add one under ${isParty ? "Work Parties" : "Meetings"}, or bring in the spreadsheet under Admin.` : ""}</p>`;
 
+// Who is away on IQP in a term, since they aren't on its lists.
 function awayHtml(key) {
   const names = data.brothers.filter((b) => b.iqp_term === key).map((b) => esc(b.last_name));
   return names.length ? `<p class="mb-4 text-sm text-zinc-400">Away on IQP in ${termLabel(key)}: ${names.join(", ")}.</p>` : "";
@@ -124,6 +129,7 @@ function awayHtml(key) {
 
 /* ---------- Totals ---------- */
 
+// The Totals tab: everyone's points and attendance for one term.
 function renderTotals() {
   if (!data.sessions.length) { view.innerHTML = empty(); return; }
   const events = data.sessions.filter((s) => s.term === term);
@@ -190,6 +196,7 @@ function renderTotals() {
 
 /* ---------- List of events ---------- */
 
+// How many people were marked each way at an event, counting changes that aren't saved yet.
 function count(session) {
   const marks = data.brothers.map((b) => edits.get(b.id) ?? session.marks[b.id]).filter((m) => m?.status);
   const n = (status) => marks.filter((m) => m.status === status).length;
@@ -197,6 +204,7 @@ function count(session) {
 }
 const percent = (part, whole) => (whole ? `${((part / whole) * 100).toFixed(0)}%` : "-");
 
+// The list of every event, newest first.
 function renderEvents() {
   view.innerHTML = `
     ${data.can_edit ? `<div class="mb-4">${button(`New ${EVENT}`, "edit-event", PRIMARY)}</div>` : ""}
@@ -215,11 +223,13 @@ function renderEvents() {
 
 /* ---------- One event ---------- */
 
+// What an event is worth, in words.
 function pointsText(s) {
   const r = rule(s.type);
   return `Present ${signed(s.points_override ?? r.present)}, absent ${s.optional ? "0 (optional)" : signed(r.absent)}, excused${orIqp("and")} 0.`;
 }
 
+// The row of counts at the top of an event.
 function statsHtml(s) {
   const c = count(s);
   const tile = (label, value) => `<div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3">
@@ -229,6 +239,7 @@ function statsHtml(s) {
     ${tile("Attendance", percent(c.P, c.total))}${tile("Minus excused", percent(c.P, c.total - c.E - c.I))}</div>`;
 }
 
+// The vote counter for an event: whether enough people are there, and if the vote passes.
 function votingHtml(s) {
   const c = count(s);
   const barred = c.marks.filter((m) => m.no_vote);
@@ -243,6 +254,7 @@ function votingHtml(s) {
     <p>Total votes: <b class="text-zinc-100">${cast}</b>. 50/50 vote: <b class="text-zinc-100">${result(1 / 2)}</b>. 2/3 vote: <b class="text-zinc-100">${result(2 / 3)}</b>.</p>`;
 }
 
+// One person on an event's list. Only people who can edit get the buttons.
 function rosterRow(s, b) {
   const m = edits.get(b.id) ?? s.marks[b.id];
   if (!m?.status) return "";
@@ -259,6 +271,7 @@ function rosterRow(s, b) {
     <button type="button" data-off-list aria-label="Take ${esc(b.last_name)} off this list" title="Take off this list" class="text-zinc-500 hover:text-red-400 px-1">&times;</button></li>`;
 }
 
+// An event's whole list, or just the names that match the search.
 function rosterHtml(s) {
   const needle = search.trim().toLowerCase();
   return data.brothers
@@ -266,6 +279,7 @@ function rosterHtml(s) {
     .map((b) => rosterRow(s, b)).join("") || `<li class="py-3 text-zinc-400">No one matches.</li>`;
 }
 
+// The names of everyone excused and absent.
 function namesHtml(s) {
   const list = (label, wanted) => {
     const names = data.brothers.filter((b) => wanted.includes((edits.get(b.id) ?? s.marks[b.id])?.status)).map((b) => esc(b.last_name));
@@ -274,11 +288,13 @@ function namesHtml(s) {
   return list(`Excused${orIqp("or")}`, ["E", "I"]) + list("Absent", ["A"]);
 }
 
+// People who aren't on this event's list, to add them.
 function addOptions(s) {
   const off = data.brothers.filter((b) => !(edits.get(b.id) ?? s.marks[b.id])?.status);
   return `<option value="">Add someone to this list...</option>${off.map((b) => `<option value="${b.id}">${esc(b.last_name)}</option>`).join("")}`;
 }
 
+// The page for one event.
 function renderEvent() {
   const s = byId(openId);
   const edit = data.can_edit;
@@ -320,6 +336,7 @@ function updateEvent() {
   view.querySelector('[data-action="undo-roll"]').disabled = !n;
 }
 
+// Remember a change to someone's mark. Changing it back to what's saved isn't a change.
 function setMark(id, patch) {
   const saved = byId(openId).marks[id];
   const was = { status: saved?.status ?? null, no_vote: saved?.no_vote ?? false };
@@ -329,6 +346,7 @@ function setMark(id, patch) {
   else edits.set(id, next);
 }
 
+// Redraw one person's row, keeping the keyboard on the button they just used.
 function redrawPerson(id, selector) {
   const row = view.querySelector(`[data-person="${id}"]`);
   row.outerHTML = rosterRow(byId(openId), data.brothers.find((b) => b.id === id));
@@ -336,6 +354,7 @@ function redrawPerson(id, selector) {
   updateEvent();
 }
 
+// The box for adding an event or changing its details.
 function openDetails(id) {
   const s = data.sessions.find((x) => x.id === id);
   const last = data.sessions.filter((x) => x.held_on <= data.today).at(-1);
@@ -363,6 +382,7 @@ function openDetails(id) {
 
 /* ---------- Points and import ---------- */
 
+// The Admin page: what each kind of event is worth, and importing from the sheet.
 function renderSettings() {
   const sheet = isParty
     ? "In the <b>Work Party Attendance and Jobs</b> sheet, open the <b>Calculations</b> tab"
@@ -384,6 +404,7 @@ function renderSettings() {
     </form>`;
 }
 
+// Show what an import would do. Nothing is saved until they confirm it.
 async function checkImport(form) {
   const out = document.getElementById("import-result");
   const body = { text: form.text.value };
@@ -414,6 +435,7 @@ async function checkImport(form) {
 // Layout.astro listens for this to update the pop-up.
 const excusalsChanged = () => window.dispatchEvent(new Event("excusals-changed"));
 
+// Approve or deny an excusal.
 async function decide(id, status) {
   await change(() => send("PUT", `/api/excusals/${id}/decision`, { status }),
     status === "approved" ? "Excusal approved." : "Excusal denied.");
@@ -487,6 +509,7 @@ const ACTIONS = {
   }, "Import finished. Points are updated."),
 };
 
+// Buttons: run the ACTIONS entry named in data-action.
 async function runAction(e) {
   const target = e.target.closest("[data-action]");
   if (!target) return;
@@ -592,6 +615,7 @@ const FORMS = {
   import: checkImport,
 };
 
+// Forms: run the FORMS entry named in data-form.
 async function runForm(e) {
   const run = FORMS[e.target.dataset.form];
   if (!run) return;

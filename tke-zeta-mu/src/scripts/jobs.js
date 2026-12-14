@@ -23,6 +23,7 @@ const switches = switching({ send, change, label: spotName, allowed: (_, me) => 
 
 /* ---------- The top: what this person has to do ---------- */
 
+// Asks who they are on the brother list, if their account isn't set up yet.
 function pickNameHtml() {
   const { brothers, claimed } = state.data;
   return `<form data-form="me" class="${CARD} mb-6 flex flex-wrap items-end gap-3">
@@ -34,6 +35,7 @@ function pickNameHtml() {
 const markHelp = () => `<p class="mt-2 text-xs text-zinc-400">${state.data.view_only ? "After you do a job, an admin marks it and you get the points."
   : "After you do a job, mark it here. An admin has to approve it before you get the points."}</p>`;
 
+// One of this person's own jobs, with what they can do about it.
 function mySpotHtml(s) {
   const { today, can_edit, calendar } = state.data;
   let buttons = "";
@@ -46,6 +48,7 @@ function mySpotHtml(s) {
     <p class="text-xs text-zinc-400">${esc(jobById(s.job_id).description)}</p></div>${badge(s)}${buttons}</li>`;
 }
 
+// This person's jobs for the week, or whose jobs they go along on.
 function mineHtml() {
   const { me, spots, today, roster } = state.data;
   if (!me) return state.data.view_only ? "" : pickNameHtml();
@@ -68,6 +71,7 @@ function mineHtml() {
 /* ---------- The month ---------- */
 
 /** Who has a job, or a button to take it. */
+// Who has a job on one day, or the button to take it.
 function nameHtml(job, day) {
   const { me, can_edit, today, calendar, roster } = state.data;
   const s = spotAt(job.id, day);
@@ -96,6 +100,7 @@ const runs = (job, day) => inTerm(day) && job.days.includes(weekday(day));
 
 const jobsOn = (day) => state.data.jobs.filter((job) => runs(job, day) || spotAt(job.id, day));
 
+// The day off label, or the button admins make one with.
 function dayOffHtml(day) {
   const { calendar, can_edit } = state.data;
   const off = isOff(day);
@@ -103,6 +108,7 @@ function dayOffHtml(day) {
   return off ? '<span class="text-[11px] text-purple-300">Day off</span>' : "";
 }
 
+// Every job on one day of the calendar.
 function dayHtml(day) {
   const { me, house, today, calendar } = state.data;
   const list = jobsOn(day);
@@ -114,6 +120,7 @@ function dayHtml(day) {
     <ul class="mt-1.5 space-y-1.5">${list.map((job) => `<li title="${esc(job.description)}" class="max-md:flex max-md:items-center max-md:justify-between max-md:gap-3"><span class="text-zinc-400 max-md:text-zinc-300">${esc(job.name)}</span> ${nameHtml(job, day)}</li>`).join("")}</ul></div>`;
 }
 
+// The Calendar tab.
 function calendarHtml() {
   const { calendar, can_edit, jobs, spots } = state.data;
   const used = new Set([...jobs.flatMap((j) => j.days), ...spots.map((s) => weekday(s.day))]);
@@ -139,6 +146,7 @@ const markButtons = (p, marks) => marks.map(([status, label]) =>
 const bothButton = (s) => (onSpot(s).length > 1 ? button(onSpot(s).length === 2 ? "Both did it" : "They all did it", "mark-both", PRIMARY, `data-id="${s.id}"`) : "");
 
 /** One line for each person on the job, with their mark and buttons to change it. */
+// Everyone on a job, with buttons for admins to mark how it went. `always` lets them change a mark.
 function peopleHtml(s, always = false) {
   const { calendar, today } = state.data;
   return onSpot(s).map((p) => {
@@ -150,6 +158,7 @@ function peopleHtml(s, always = false) {
   }).join("");
 }
 
+// The Approve tab: requests to switch, jobs people say they did, and past ones nobody marked.
 function approveHtml() {
   const waiting = toApprove(), late = notMarked();
   const card = (s) => `<li class="${CARD} text-sm"><div class="mb-2 flex flex-wrap items-center gap-3"><p class="grow text-zinc-300">${esc(spotName(s))}</p>${bothButton(s)}</div>${peopleHtml(s)}</li>`;
@@ -163,6 +172,7 @@ function approveHtml() {
 
 /* ---------- Pop-ups ---------- */
 
+// The box an admin gets from tapping a job: mark it, or give it to someone.
 function spotDialog(jobId, day) {
   const { brothers, calendar, today, roster } = state.data;
   const job = jobById(jobId), s = spotAt(jobId, day);
@@ -180,6 +190,7 @@ function spotDialog(jobId, day) {
 
 const monthName = () => `All of ${new Date(`${state.month}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long" })}`;
 
+// The box for splitting open jobs between everyone on the list.
 function fillDialog() {
   const { roster, calendar, today } = state.data;
   const list = roster.filter((id) => !isAway(id));
@@ -197,6 +208,7 @@ function fillDialog() {
 const ADMIN = Boolean(view.dataset.admin); // the House Jobs setup under Admin
 if (ADMIN) state.tab = "setup";
 
+// Draw the house picker, the tabs and whichever one is open.
 function render() {
   const { data } = state;
   const { calendar, calendars, can_edit, houses, house, waiting } = data;
@@ -218,6 +230,7 @@ setDraw(render);
 const claim = (id, done) => change(() => send("PUT", `/spots/${id}/claim`, { done }), done ? "Sent. An admin has to approve it." : "Undone.");
 const saveMarks = (marks, message) => change(() => send("PUT", "/spots/status", { marks }), message);
 
+// Go to another week.
 function showWeek(week) {
   setWeek(week);
   render();

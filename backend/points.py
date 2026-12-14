@@ -1,3 +1,9 @@
+"""The Points page: the brother list, typed points, chair positions, housing, importing and the history.
+
+Everyone can see the standings, and only admins can change anything. The rules are in points_calc.py, and
+points the website earns by itself are added in attendance_points.py. insert, update, delete and log are
+used by the other tabs too.
+"""
 from typing import Literal
 
 import psycopg
@@ -26,14 +32,17 @@ GONE = "That item no longer exists. Refresh the page."
 
 
 def points_field(**kwargs):
+    """A number of points, within a range that catches typos."""
     return Field(ge=-100000, le=100000, **kwargs)
 
 
 def name_field():
+    """A name that can't be blank."""
     return Field(min_length=1, max_length=80, pattern=r"\S")
 
 
 class BrotherIn(BaseModel):
+    """Everything on someone's row in the brother list."""
     last_name: str = name_field()
     first_name: str = Field(default="", max_length=80)
     school_year: Year
@@ -48,10 +57,12 @@ class BrotherIn(BaseModel):
 
 
 class AwayIn(BaseModel):
+    """The term someone is away on IQP, or nothing."""
     iqp_term: Literal["", "A", "B", "C", "D"]
 
 
 class Entry(BaseModel):
+    """The typed points for one person, in one term and column."""
     brother_id: int
     term: Term
     category: Category
@@ -63,6 +74,7 @@ class EntriesIn(BaseModel):
 
 
 class AwardIn(BaseModel):
+    """The same points for a group of people at once."""
     term: Term
     category: Category
     points: int = points_field()
@@ -70,6 +82,7 @@ class AwardIn(BaseModel):
 
 
 class PositionIn(BaseModel):
+    """A chair position, with who holds it and its points for A/B term and C/D term."""
     title: str = name_field()
     ab_brother_id: int | None = None
     ab_points: int = points_field(default=0)
@@ -78,6 +91,7 @@ class PositionIn(BaseModel):
 
 
 class SettingsIn(BaseModel):
+    """The numbers the point rules use. See points_calc.py."""
     iqp_rate: float = Field(ge=0, le=1)
     class_factor: float = Field(ge=0, le=10)
     count_ab_positions: bool
@@ -92,11 +106,13 @@ class RoomIn(BaseModel):
 
 
 class AssignIn(BaseModel):
+    """Who goes in which room. No room takes them out of the one they have."""
     brother_id: int
     room_id: int | None
 
 
 class ImportIn(BaseModel):
+    """Tabs pasted from the Master Point System spreadsheet."""
     inputs: str = Field(max_length=2_000_000)
     housing: str = Field(default="", max_length=2_000_000)
     replace: bool = False
@@ -112,6 +128,7 @@ def insert(conn, table, values):
 
 
 def update(conn, table, ident, values):
+    """Change one row, or say it's gone if someone else deleted it."""
     assignments = ", ".join(f"{column} = %s" for column in values)
     found = conn.execute(
         f"UPDATE {table} SET {assignments} WHERE id = %s", [*values.values(), ident]).rowcount
@@ -120,6 +137,7 @@ def update(conn, table, ident, values):
 
 
 def delete(conn, table, ident, label):
+    """Delete one row, and return its name for the history."""
     row = conn.execute(
         f"DELETE FROM {table} WHERE id = %s RETURNING {label} AS label", (ident,)).fetchone()
     if not row:
@@ -128,6 +146,7 @@ def delete(conn, table, ident, label):
 
 
 def log(conn, user, *actions):
+    """Add lines to the history that admins see. Call it for anything an admin changes."""
     with conn.cursor() as cur:
         cur.executemany(
             "INSERT INTO points_log (user_name, action) VALUES (%s, %s)",
@@ -135,6 +154,7 @@ def log(conn, user, *actions):
 
 
 def brother_names(conn, ids):
+    """{id: last name} for these people. Also makes sure they all still exist."""
     ids = {ident for ident in ids if ident is not None}
     rows = conn.execute(
         "SELECT id, last_name FROM brothers WHERE id = ANY(%s)", (list(ids),)).fetchall()
@@ -145,6 +165,10 @@ def brother_names(conn, ids):
 
 
 def duplicate_name(name):
+    """The error for a last name that's taken.
+
+    The spreadsheet tells people apart by last name, so it has to be different.
+    """
     return HTTPException(
         status_code=400,
         detail=f'"{name}" is already on the list. Add an initial, like "{name} (J)".')
@@ -152,6 +176,7 @@ def duplicate_name(name):
 
 @router.get("")
 def get_points(user=Depends(get_current_user)):
+    """Everything the Points page shows, with the totals worked out."""
     # New members can't see ritual. It's left out of the totals too, or they could work it out from those.
     hidden = {"ritual"} if is_new_member(user) else set()
     with get_db() as conn:
@@ -187,6 +212,7 @@ def get_points(user=Depends(get_current_user)):
 
 @router.post("/brothers")
 def add_brother(data: BrotherIn, user=Depends(require_admin)):
+    """Add someone to the brother list."""
     values = {**data.model_dump(), "last_name": data.last_name.strip()}
     try:
         with get_db() as conn:
@@ -199,6 +225,7 @@ def add_brother(data: BrotherIn, user=Depends(require_admin)):
 
 @router.put("/brothers/{ident}")
 def edit_brother(ident: int, data: BrotherIn, user=Depends(require_admin)):
+    """Change someone's details. Moving out or going on IQP also opens up their room or coming jobs."""
     values = {**data.model_dump(), "last_name": data.last_name.strip()}
     try:
         with get_db() as conn:
@@ -231,6 +258,7 @@ def set_away(ident: int, data: AwayIn, user=Depends(require_admin)):
 
 @router.delete("/brothers/{ident}")
 def remove_brother(ident: int, user=Depends(require_admin)):
+    """Delete someone from the brother list, and everything that belongs to them."""
     with get_db() as conn:
         name = delete(conn, "brothers", ident, "last_name")
         log(conn, user, f"Removed {name} and all their points")
@@ -263,6 +291,7 @@ def set_entries(data: EntriesIn, user=Depends(require_admin)):
 
 @router.post("/award")
 def award(data: AwardIn, user=Depends(require_admin)):
+    """Add points on top of what each person already has in that column."""
     with get_db() as conn:
         names = brother_names(conn, data.brother_ids)
         with conn.cursor() as cur:
@@ -282,6 +311,7 @@ def award(data: AwardIn, user=Depends(require_admin)):
 
 @router.post("/positions")
 def add_position(data: PositionIn, user=Depends(require_admin)):
+    """Add a chair position."""
     with get_db() as conn:
         brother_names(conn, (data.ab_brother_id, data.cd_brother_id))
         ident = insert(conn, "positions", data.model_dump())
@@ -291,6 +321,7 @@ def add_position(data: PositionIn, user=Depends(require_admin)):
 
 @router.put("/positions/{ident}")
 def edit_position(ident: int, data: PositionIn, user=Depends(require_admin)):
+    """Change a chair position, who holds it or its points."""
     with get_db() as conn:
         names = brother_names(conn, (data.ab_brother_id, data.cd_brother_id))
         update(conn, "positions", ident, data.model_dump())
@@ -302,6 +333,7 @@ def edit_position(ident: int, data: PositionIn, user=Depends(require_admin)):
 
 @router.delete("/positions/{ident}")
 def remove_position(ident: int, user=Depends(require_admin)):
+    """Delete a chair position, and the points it gave."""
     with get_db() as conn:
         log(conn, user, f"Removed position {delete(conn, 'positions', ident, 'title')}")
     return {"id": ident}
@@ -309,6 +341,7 @@ def remove_position(ident: int, user=Depends(require_admin)):
 
 @router.put("/settings")
 def edit_settings(data: SettingsIn, user=Depends(require_admin)):
+    """Change the numbers the point rules use. Everyone's totals change right away."""
     with get_db() as conn:
         update(conn, "point_settings", 1, data.model_dump())
         log(conn, user,
@@ -321,6 +354,7 @@ def edit_settings(data: SettingsIn, user=Depends(require_admin)):
 
 @router.post("/rooms")
 def add_room(data: RoomIn, user=Depends(require_admin)):
+    """Add a room to housing."""
     with get_db() as conn:
         ident = insert(conn, "rooms", data.model_dump())
         log(conn, user, f"Added room {data.name}")
@@ -329,6 +363,7 @@ def add_room(data: RoomIn, user=Depends(require_admin)):
 
 @router.put("/rooms/{ident}")
 def edit_room(ident: int, data: RoomIn, user=Depends(require_admin)):
+    """Change a room's name, house or how many people it holds."""
     with get_db() as conn:
         update(conn, "rooms", ident, data.model_dump())
         log(conn, user, f"Edited room {data.name} (holds {data.capacity})")
@@ -337,6 +372,7 @@ def edit_room(ident: int, data: RoomIn, user=Depends(require_admin)):
 
 @router.delete("/rooms/{ident}")
 def remove_room(ident: int, user=Depends(require_admin)):
+    """Delete a room. Anyone in it goes back to not having one."""
     with get_db() as conn:
         log(conn, user, f"Removed room {delete(conn, 'rooms', ident, 'name')}")
     return {"id": ident}
@@ -344,6 +380,7 @@ def remove_room(ident: int, user=Depends(require_admin)):
 
 @router.put("/assignments")
 def assign_room(data: AssignIn, user=Depends(require_admin)):
+    """Put someone in a room, if they live in the house and it isn't full."""
     with get_db() as conn:
         name = brother_names(conn, (data.brother_id,))[data.brother_id]
         conn.execute("DELETE FROM room_assignments WHERE brother_id = %s", (data.brother_id,))
@@ -374,6 +411,7 @@ def assign_room(data: AssignIn, user=Depends(require_admin)):
 
 @router.delete("/assignments")
 def clear_assignments(user=Depends(require_admin)):
+    """Take everyone out of their rooms, to start housing again."""
     with get_db() as conn:
         conn.execute("DELETE FROM room_assignments")
         log(conn, user, "Housing: cleared every room")
@@ -478,6 +516,7 @@ def import_sheet(data: ImportIn, user=Depends(require_admin)):
 
 @router.get("/log")
 def get_log(user=Depends(require_admin)):
+    """The last 300 things that were changed, newest first."""
     with get_db() as conn:
         return conn.execute(
             "SELECT id, created_at, user_name, action FROM points_log ORDER BY id DESC LIMIT 300"

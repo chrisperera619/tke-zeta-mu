@@ -27,6 +27,7 @@ REMEMBER_USER = 15   # seconds before checking someone's login again
 
 
 class Live:
+    """What's on the voting screen now. There's only ever one of these, shared by everyone."""
     active = False
     open = False
     round_id = rushee_id = None
@@ -46,15 +47,18 @@ users: dict[str, tuple[float, dict]] = {}
 
 
 class ShowIn(BaseModel):
+    """The rushee to put on the screen, and the round they're in."""
     round_id: int
     rushee_id: int
 
 
 class OpenIn(ShowIn):
+    """The same, and how long people have to vote."""
     seconds: int = Field(ge=1, le=600)
 
 
 class VoteIn(BaseModel):
+    """A vote, and who it's for, so a slow tap can't count for the next rushee."""
     rushee_id: int
     vote: Literal["Bid", "No Bid", "Abstain"]
 
@@ -65,6 +69,7 @@ def votes_needed(present):
 
 
 def decide(counts, needed):
+    """The result, from the votes and how many are needed. Neither side having enough is an abstain."""
     if needed > 0 and counts["Bid"] >= needed:
         return "Bid"
     if needed > 0 and counts["No Bid"] >= needed:
@@ -73,6 +78,7 @@ def decide(counts, needed):
 
 
 def current_user(request: Request, session_token: str | None = Cookie(default=None)):
+    """The logged in account, remembered for a few seconds so a whole room voting doesn't swamp the database."""
     now = time.monotonic()
     known = users.get(session_token)
     if known and now - known[0] < REMEMBER_USER:
@@ -90,6 +96,7 @@ def forget_users():
 
 
 def people_here():
+    """{user id: whether they can vote} for everyone with the voting page open."""
     cutoff = time.monotonic() - HERE_FOR
     return {ident: can_vote for ident, (at, can_vote) in list(seen.items()) if at > cutoff}
 
@@ -105,12 +112,14 @@ def count_votes():
 
 
 def save_decision(conn, round_id, rushee_id, decision):
+    """Save the result, for this round and on the rushee."""
     conn.execute("UPDATE rush_round_rushees SET decision = %s WHERE round_id = %s AND rushee_id = %s",
                  (decision, round_id, rushee_id))
     conn.execute("UPDATE rushees SET decision = %s WHERE id = %s", (decision, rushee_id))
 
 
 def time_is_up():
+    """Whether the timer has run out, with a little extra for votes on their way."""
     return live.open and time.monotonic() > live.closes + GRACE
 
 
@@ -131,6 +140,7 @@ def finish_vote(early=False):
 
 
 def stop():
+    """End the presentation and clear the screen."""
     with lock:
         live.active = live.open = False
         live.round_id = live.rushee_id = None
@@ -142,6 +152,7 @@ def stop():
 
 
 def show_rushee(round_id, rushee_id):
+    """Put a rushee on the screen with no votes. Voting isn't open yet. Hold `lock` when calling this."""
     with get_db() as conn:
         row = conn.execute(
             """
@@ -161,12 +172,14 @@ def show_rushee(round_id, rushee_id):
 
 
 def version(user):
+    """A label that changes whenever this person's screen should. Only rush chairs see the votes come in."""
     if is_rush_chair(user):
         return f"{live.news}.{live.tally}.{len(people_here())}"
     return str(live.news)
 
 
 def snapshot(user):
+    """What this person's screen shows now. Only rush chairs get the counts."""
     state = {"version": version(user), "active": live.active, "can_vote": user["can_vote"]}
     if live.active:
         state.update(live.info, round_id=live.round_id, rushee_id=live.rushee_id, open=live.open,
@@ -196,6 +209,7 @@ async def get_live(request: Request, since: str = "", voting: bool = False,
 
 @router.post("/vote")
 async def vote(data: VoteIn, user=Depends(current_user)):
+    """Vote, or change your vote while it's open."""
     if not user["can_vote"]:
         raise HTTPException(status_code=403, detail="You're marked as not voting. Ask a rush chair to change it.")
     if not live.open or data.rushee_id != live.rushee_id or time.monotonic() > live.closes + GRACE:
@@ -217,6 +231,7 @@ def show(data: ShowIn, user=Depends(require_rush_chair)):
 
 @router.post("/open")
 def open_voting(data: OpenIn, user=Depends(require_rush_chair)):
+    """Put a rushee on the screen and start the timer."""
     with lock:
         if live.open:
             raise HTTPException(status_code=400, detail="Voting is already open.")
@@ -228,6 +243,7 @@ def open_voting(data: OpenIn, user=Depends(require_rush_chair)):
 
 @router.post("/close")
 def close_voting(user=Depends(require_rush_chair)):
+    """End the vote before the timer does."""
     finish_vote(early=True)
     return snapshot(user)
 
@@ -246,6 +262,7 @@ def reset_votes(user=Depends(require_rush_chair)):
 
 @router.post("/end")
 def end(user=Depends(require_rush_chair)):
+    """End the presentation, saving the vote first if one is open."""
     with lock:
         finish_vote(early=True)
         stop()

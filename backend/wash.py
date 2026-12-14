@@ -27,26 +27,31 @@ STATUS_LABELS = {"planned": "not marked", "done": "done", "solo": "done solo",
 
 
 class SpotIn(BaseModel):
+    """One job at one meal."""
     day: date
     meal: Literal["lunch", "dinner"]
     job: Literal["waiton", "wash"]
 
 
 class SignUpIn(SpotIn):
+    """A job to sign up for, once or every week for the rest of the term."""
     every_week: bool = False
 
 
 class AssignIn(SpotIn):
+    """Who an admin is putting in a seat, or nobody to leave it open."""
     seat: int = Field(ge=1, le=10)
     brother_id: int | None
 
 
 class ClaimIn(BaseModel):
+    """Whether someone says they did their job, and if they did it alone."""
     done: bool
     solo: bool = False
 
 
 class Mark(BaseModel):
+    """How it went for one person on one job."""
     spot_id: int
     brother_id: int  # Whoever is on the spot, or a new member who is there with them.
     # "approve" goes with what each person said: done, or done solo.
@@ -62,10 +67,12 @@ class BrotherIn(BaseModel):
 
 
 class WeekIn(BaseModel):
+    """A week, as the Sunday it starts on."""
     week: date
 
 
 class Pick(SpotIn):
+    """One person in one job, from the autofill preview."""
     brother_id: int
 
 
@@ -75,22 +82,27 @@ class PicksIn(BaseModel):
 
 
 def bad(message, code=400):
+    """An error with a message for the person. `raise` what it returns."""
     return HTTPException(status_code=code, detail=message)
 
 
 def today(conn):
+    """Today's date in New York, which can be different from the server's."""
     return conn.execute(f"SELECT {TODAY} AS today").fetchone()["today"]
 
 
 def short(day):
+    """A date like 9/12."""
     return f"{day.month}/{day.day}"
 
 
 def sunday(day):
+    """The Sunday that starts this date's week."""
     return day - timedelta(days=day.isoweekday() % 7)
 
 
 def check_week(week):
+    """Refuse a week that doesn't start on a Sunday."""
     if sunday(week) != week:
         raise bad("Weeks start on a Sunday.")
 
@@ -123,11 +135,13 @@ def get_spot(conn, ident):
 
 
 def is_off(conn, calendar, day):
+    """Whether an admin made this a day off."""
     return conn.execute("SELECT 1 FROM wash_days_off WHERE calendar_id = %s AND day = %s",
                         (calendar["id"], day)).fetchone() is not None
 
 
 def check_meal(calendar, spot):
+    """Refuse a meal the house doesn't have that day."""
     if not runs(calendar, spot.day, spot.meal):
         raise bad(f"There's no {spot.meal} on {short(spot.day)} in {calendar['name']}.")
 
@@ -168,6 +182,7 @@ def has_little(conn, spot, brother_id):
 
 
 def mark_little(conn, spot, brother_id, status):
+    """Save how it went for a new member. No row means they haven't been marked."""
     if status == "planned":
         conn.execute("DELETE FROM wash_little_marks WHERE spot_id = %s AND brother_id = %s", (spot["id"], brother_id))
     else:
@@ -178,18 +193,21 @@ def mark_little(conn, spot, brother_id, status):
 
 
 def little_status(conn, spot, brother_id):
+    """How it went for a new member, or "planned" if they haven't been marked."""
     row = conn.execute("SELECT status FROM wash_little_marks WHERE spot_id = %s AND brother_id = %s",
                        (spot["id"], brother_id)).fetchone()
     return row["status"] if row else "planned"
 
 
 def describe(spot):
+    """A job for messages and the history, like "dinner wash 9/12"."""
     return f"{spot['meal']} {JOB_LABELS[spot['job']]} {short(spot['day'])}"
 
 
 # ---------- Accounts ----------
 
 def link_account(conn, user_id, brother_id):
+    """Set who an account is on the brother list. Nobody can have two accounts. Returns the account's name."""
     conn.execute("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE")
     if brother_id is not None:
         name = brother_names(conn, (brother_id,))[brother_id]
@@ -228,6 +246,7 @@ def find_brother(conn, user):
 
 @router.put("/me")
 def pick_name(data: BrotherIn, user=Depends(get_current_user)):
+    """Say who you are on the brother list, if your account isn't set up yet."""
     with get_db() as conn:
         if my_brother(conn, user):
             raise bad("Your account already has a name. Ask an admin to change it under Admin.")
@@ -240,6 +259,7 @@ def pick_name(data: BrotherIn, user=Depends(get_current_user)):
 
 @router.get("")
 def get_wash(calendar: int | None = None, user=Depends(get_current_user)):
+    """Everything the Wash/Wait On page shows for one calendar. Admins also get what they need to set it up."""
     is_admin = user["role"] == "admin"
     with get_db() as conn:
         me, now = find_brother(conn, user), today(conn)
@@ -288,6 +308,7 @@ def get_wash(calendar: int | None = None, user=Depends(get_current_user)):
 
 @router.post("/calendars/{ident}/signup")
 def sign_up(ident: int, data: SignUpIn, user=Depends(get_current_user)):
+    """Sign yourself up. Every week skips days off and jobs that are full."""
     with get_db() as conn:
         me = my_brother(conn, user)
         if not me:

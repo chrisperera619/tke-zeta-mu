@@ -1,3 +1,9 @@
+"""The database connection, and the tables every part of the website shares.
+
+init_db() runs each time the site starts, on a database that already has data in it. So everything in
+it has to be safe to run again: CREATE TABLE IF NOT EXISTS, ADD COLUMN IF NOT EXISTS, and starting rows
+that are only added once. The other tables are in the files ending in _tables.py.
+"""
 import os
 import psycopg
 from psycopg.rows import dict_row
@@ -42,9 +48,11 @@ DEFAULT_ATTENDANCE_RULES = [
 ]
 
 def get_db():
+    """Open a connection. Use it with `with`: it saves if the block finishes, and undoes everything if it fails."""
     return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
 def init_db():
+    """Make any tables and columns that are missing, and add the starting rooms, rules and questions."""
     with get_db() as conn:
         with conn.cursor() as cur:
             cur.execute("""

@@ -38,10 +38,12 @@ DEFAULT_SETTINGS = {
 
 
 def round_half_up(value):
+    """Round like the spreadsheet does, with halves going up. The tiny amount covers decimals like 2.4999999999."""
     return math.floor(value + 0.5 + 1e-9)
 
 
 def class_points(brother, settings):
+    """200 for juniors, or 100 for anyone else who rushed as a sophomore, times the class points setting."""
     if brother["school_year"] == "Junior":
         potential = 200
     elif brother["rush_class"] == "Sophomore":

@@ -10,6 +10,7 @@ let find = "";
 const money = (cents) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: cents % 100 ? 2 : 0 });
 
 /** Short paid or not paid text, for the People tab too. */
+// Whether someone has paid, in color.
 export function paidText(p) {
   const [text, color] = p.risk_manager === "current" ? ["Doesn't pay", "text-zinc-300"] : p.has_paid ? ["Paid", "text-emerald-400"] : ["Not paid", "text-red-400"];
   return `<span class="font-semibold ${color}">${text}</span>`;
@@ -18,6 +19,7 @@ export function paidText(p) {
 const left = (p) => Math.max(0, p.owed_cents - p.paid_cents);
 
 /** On if they've paid in full (or have a position that includes it), or if it was turned on by hand. */
+// Whether someone can add guests, and the button to turn it on by hand.
 function privilegesHtml(p) {
   const on = p.auto_privileges || p.social_privileges;
   if (p.auto_privileges || !state.payments.can_edit) return `<span class="font-semibold ${on ? "text-emerald-400" : "text-zinc-400"}">${on ? "On" : "Off"}</span>`;
@@ -25,6 +27,7 @@ function privilegesHtml(p) {
     `data-person="${p.id}" aria-pressed="${on}" aria-label="Social privileges for ${esc(p.name)}"`);
 }
 
+// One person's row. Only people who can edit get the boxes.
 function rowHtml(p) {
   const { can_edit } = state.payments;
   const risk = RISK.find((r) => r.key === p.risk_manager);
@@ -38,12 +41,14 @@ function rowHtml(p) {
     <td class="${TD}">${can_edit ? `<select data-change="risk" data-person="${p.id}" aria-label="Risk manager status for ${esc(p.name)}" class="${INPUT} py-1!">${options(RISK, p.risk_manager)}</select>` : risk.key ? risk.label : "—"}</td></tr>`;
 }
 
+// The rows that match the search.
 function rowsHtml() {
   const words = find.trim().toLowerCase();
   return state.payments.people.filter((p) => p.name.toLowerCase().includes(words)).map(rowHtml).join("")
     || `<tr><td colspan="6" class="${TD} text-zinc-400">No one found.</td></tr>`;
 }
 
+// The totals along the top.
 function tilesHtml() {
   const { payment_cents, people } = state.payments;
   const paying = people.filter((p) => p.risk_manager !== "current");
@@ -61,6 +66,7 @@ export const paymentsHtml = () => `<div id="payment-tiles" class="mb-6 grid grid
   <div class="${WRAP}"><table class="${TABLE}"><thead><tr>${["Name", "Has paid", "Still owes", "Social privileges", "Social payment", "Risk manager"].map((h) => `<th class="${TH}">${h}</th>`).join("")}</tr></thead>
     <tbody id="payment-rows">${rowsHtml()}</tbody></table></div>`;
 
+// Search without redrawing the box being typed in.
 export function searchPayments(text) {
   find = text;
   document.getElementById("payment-rows").innerHTML = rowsHtml();
@@ -79,6 +85,7 @@ export const paymentActions = {
 };
 
 /** Save one person and redraw only their row, so an amount being typed for someone else isn't lost. */
+// Save one person, and redraw only their row and the totals.
 async function save(el, body) {
   const id = Number(el.dataset.person);
   const redraw = () => {

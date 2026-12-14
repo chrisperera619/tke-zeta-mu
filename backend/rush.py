@@ -27,6 +27,7 @@ INTERVIEWED = "EXISTS (SELECT 1 FROM rush_answers a WHERE a.rushee_id = r.id)"
 
 
 class RusheeIn(BaseModel):
+    """What we know about a rushee."""
     name: str = Field(min_length=1, max_length=100, pattern=r"\S")
     grad_year: str = Field(default="", max_length=20)
     major: str = Field(default="", max_length=120)
@@ -42,11 +43,13 @@ class RatingIn(BaseModel):
 
 
 class NoteIn(BaseModel):
+    """A brother's comment, or a note from their interview."""
     kind: Literal["comment", "interview"]
     body: str = Field(min_length=1, max_length=2000, pattern=r"\S")
 
 
 class AnswersIn(BaseModel):
+    """{question id: answer} from an interview."""
     answers: dict[int, str] = Field(max_length=200)
 
 
@@ -55,6 +58,7 @@ class DecisionIn(BaseModel):
 
 
 class Question(BaseModel):
+    """An interview question. A new one has no id yet."""
     id: int | None = None
     prompt: str = Field(min_length=1, max_length=300, pattern=r"\S")
 
@@ -64,27 +68,32 @@ class QuestionsIn(BaseModel):
 
 
 class RoundIn(BaseModel):
+    """A voting round: its number, date and how many people are there."""
     number: str = Field(min_length=1, max_length=20, pattern=r"\S")
     held_on: date
     present: int = Field(ge=1, le=500)
 
 
 class OrderIn(BaseModel):
+    """Rushees, in the order they should be in."""
     rushee_ids: list[int] = Field(max_length=1000)
 
 
 class GiveoutIn(BaseModel):
+    """Who is driving out to give a bid."""
     driver: str = Field(default="", max_length=80)
     brother2: str = Field(default="", max_length=80)
     brother3: str = Field(default="", max_length=80)
 
 
 class PersonIn(BaseModel):
+    """A member's Rush access, and whether they vote on bids."""
     rush_role: Literal["", "interviewer", "chair"] | None = None
     can_vote: bool | None = None
 
 
 def format_phone(text):
+    """A 10 digit number as (508) 555-0123. Anything else is left how it was typed."""
     digits = re.sub(r"\D", "", text)
     if len(digits) == 11 and digits.startswith("1"):
         digits = digits[1:]
@@ -92,12 +101,14 @@ def format_phone(text):
 
 
 def cleaned(data):
+    """Tidy up a rushee's details to save."""
     values = {key: value.strip() for key, value in data.model_dump().items()}
     values["phone"] = format_phone(values["phone"])
     return values
 
 
 def get_rushees(conn, user_id, ident=None):
+    """Rushees with their ratings, including this person's own. Just one if given an ident."""
     return conn.execute(
         f"""
         SELECT r.*, {INTERVIEWED} AS interviewed,
@@ -114,6 +125,7 @@ def get_rushees(conn, user_id, ident=None):
 
 
 def get_rounds(conn):
+    """Every voting round, with its rushees in order and how many votes a decision needs."""
     rounds = conn.execute("SELECT * FROM rush_rounds ORDER BY held_on, id").fetchall()
     members = conn.execute("SELECT * FROM rush_round_rushees ORDER BY position, rushee_id").fetchall()
     for item in rounds:
@@ -124,11 +136,13 @@ def get_rounds(conn):
 
 
 def get_questions(conn):
+    """The interview questions being asked now."""
     return conn.execute("SELECT id, prompt FROM rush_questions WHERE active ORDER BY position, id").fetchall()
 
 
 @router.get("")
 def get_rush(user=Depends(get_current_user)):
+    """Everything the Rush page shows. Rush chairs also get the giveouts and everyone's access."""
     with get_db() as conn:
         result = {
             "rushees": get_rushees(conn, user["id"]),
@@ -150,6 +164,7 @@ def get_rush(user=Depends(get_current_user)):
 
 @router.get("/rushees/{ident}")
 def get_rushee(ident: int, user=Depends(get_current_user)):
+    """One rushee with their comments, interview notes and answers."""
     with get_db() as conn:
         found = get_rushees(conn, user["id"], ident)
         if not found:
@@ -165,12 +180,14 @@ def get_rushee(ident: int, user=Depends(get_current_user)):
 
 @router.post("/rushees")
 def add_rushee(data: RusheeIn, user=Depends(get_current_user)):
+    """Add a rushee. Any member can."""
     with get_db() as conn:
         return {"id": insert(conn, "rushees", {**cleaned(data), "added_by": user["name"]})}
 
 
 @router.put("/rushees/{ident}")
 def edit_rushee(ident: int, data: RusheeIn, user=Depends(get_current_user)):
+    """Change a rushee's details. Any member can."""
     with get_db() as conn:
         update(conn, "rushees", ident, cleaned(data))
     return {"id": ident}
@@ -178,6 +195,7 @@ def edit_rushee(ident: int, data: RusheeIn, user=Depends(get_current_user)):
 
 @router.delete("/rushees/{ident}")
 def delete_rushee(ident: int, user=Depends(require_rush_chair)):
+    """Delete a rushee and their photo. If they're on the voting screen, that stops too."""
     with get_db() as conn:
         delete_with_photo(conn, "rushees", ident)
     if rush_live.live.rushee_id == ident:
@@ -187,17 +205,20 @@ def delete_rushee(ident: int, user=Depends(require_rush_chair)):
 
 @router.put("/rushees/{ident}/photo")
 def set_photo(ident: int, data: PhotoIn, user=Depends(get_current_user)):
+    """Add or change a rushee's photo."""
     with get_db() as conn:
         return replace_photo(conn, "rush", "rushees", ident, data)
 
 
 def check_rushee(conn, ident):
+    """Refuse if this rushee was deleted."""
     if not conn.execute("SELECT 1 FROM rushees WHERE id = %s", (ident,)).fetchone():
         raise HTTPException(status_code=404, detail=GONE)
 
 
 @router.put("/rushees/{ident}/rating")
 def rate(ident: int, data: RatingIn, user=Depends(get_current_user)):
+    """Give a rushee 1 to 5 stars, or change what you gave. Returns the new average."""
     with get_db() as conn:
         check_rushee(conn, ident)
         conn.execute(
@@ -211,6 +232,7 @@ def rate(ident: int, data: RatingIn, user=Depends(get_current_user)):
 
 @router.post("/rushees/{ident}/notes")
 def add_note(ident: int, data: NoteIn, user=Depends(get_current_user)):
+    """Add a comment, or an interview note if you're an interviewer."""
     if data.kind == "interview" and not is_interviewer(user):
         raise HTTPException(status_code=403, detail="Only interviewers and rush chairs can add interview notes.")
     with get_db() as conn:
@@ -222,6 +244,7 @@ def add_note(ident: int, data: NoteIn, user=Depends(get_current_user)):
 
 @router.delete("/notes/{ident}")
 def delete_note(ident: int, user=Depends(get_current_user)):
+    """Delete what you wrote. Rush chairs can delete anyone's."""
     with get_db() as conn:
         note = conn.execute("SELECT user_id FROM rush_notes WHERE id = %s", (ident,)).fetchone()
         if not note:
@@ -259,6 +282,7 @@ def save_answers(ident: int, data: AnswersIn, user=Depends(require_interviewer))
 
 @router.put("/rushees/{ident}/decision")
 def set_decision(ident: int, data: DecisionIn, user=Depends(require_rush_chair)):
+    """Set a bid decision by hand. It changes in their voting rounds too."""
     with get_db() as conn:
         row = conn.execute("UPDATE rushees SET decision = %s WHERE id = %s RETURNING name",
                            (data.decision, ident)).fetchone()
@@ -313,6 +337,7 @@ def automatic_order(rushees):
 
 
 def set_round(conn, ident, rushee_ids):
+    """Save who is in a round and in what order, keeping decisions already made there."""
     had = {m["rushee_id"]: m["decision"] for m in conn.execute(
         "SELECT rushee_id, decision FROM rush_round_rushees WHERE round_id = %s", (ident,)).fetchall()}
     allowed = {r["id"] for r in eligible(conn)} | set(had)
@@ -327,12 +352,14 @@ def set_round(conn, ident, rushee_ids):
 
 @router.post("/rounds")
 def add_round(data: RoundIn, user=Depends(require_rush_chair)):
+    """Add a voting round."""
     with get_db() as conn:
         return {"id": insert(conn, "rush_rounds", data.model_dump())}
 
 
 @router.put("/rounds/{ident}")
 def edit_round(ident: int, data: RoundIn, user=Depends(require_rush_chair)):
+    """Change a round's number, date or how many people are there."""
     with get_db() as conn:
         update(conn, "rush_rounds", ident, data.model_dump())
     return {"id": ident}
@@ -340,6 +367,7 @@ def edit_round(ident: int, data: RoundIn, user=Depends(require_rush_chair)):
 
 @router.delete("/rounds/{ident}")
 def delete_round(ident: int, user=Depends(require_rush_chair)):
+    """Delete a round. If it's being voted on, that stops too. Decisions on rushees stay."""
     with get_db() as conn:
         if not conn.execute("DELETE FROM rush_rounds WHERE id = %s", (ident,)).rowcount:
             raise HTTPException(status_code=404, detail=GONE)
@@ -350,6 +378,7 @@ def delete_round(ident: int, user=Depends(require_rush_chair)):
 
 @router.put("/rounds/{ident}/rushees")
 def set_round_rushees(ident: int, data: OrderIn, user=Depends(require_rush_chair)):
+    """Change who is in a round, or their order."""
     with get_db() as conn:
         if not conn.execute("SELECT 1 FROM rush_rounds WHERE id = %s FOR UPDATE", (ident,)).fetchone():
             raise HTTPException(status_code=404, detail=GONE)
@@ -374,6 +403,7 @@ def sort_round(ident: int, user=Depends(require_rush_chair)):
 # ---------- Bid giveouts ----------
 
 def check_bid(conn, ident):
+    """Refuse if they don't have a bid, and give them a row to save the giveout in."""
     row = conn.execute("SELECT decision FROM rushees WHERE id = %s", (ident,)).fetchone()
     if not row or row["decision"] != "Bid":
         raise HTTPException(status_code=404, detail="They don't have a bid anymore. Refresh the page.")
@@ -382,6 +412,7 @@ def check_bid(conn, ident):
 
 @router.put("/giveouts/order")
 def order_giveouts(data: OrderIn, user=Depends(require_rush_chair)):
+    """Save the order bids go out in."""
     with get_db() as conn:
         for position, ident in enumerate(data.rushee_ids):
             check_bid(conn, ident)
@@ -391,6 +422,7 @@ def order_giveouts(data: OrderIn, user=Depends(require_rush_chair)):
 
 @router.put("/giveouts/{ident}")
 def save_giveout(ident: int, data: GiveoutIn, user=Depends(require_rush_chair)):
+    """Save who is driving out to give a bid."""
     with get_db() as conn:
         check_bid(conn, ident)
         conn.execute("UPDATE rush_giveouts SET driver = %s, brother2 = %s, brother3 = %s WHERE rushee_id = %s",
@@ -400,6 +432,7 @@ def save_giveout(ident: int, data: GiveoutIn, user=Depends(require_rush_chair)):
 
 @router.post("/giveouts/{ident}/{step}")
 def move_car(ident: int, step: Literal["sent", "returned", "undo"], user=Depends(require_rush_chair)):
+    """Note when a car left or got back. "undo" takes back the last one."""
     with get_db() as conn:
         check_bid(conn, ident)
         conn.execute({
@@ -416,6 +449,7 @@ def move_car(ident: int, step: Literal["sent", "returned", "undo"], user=Depends
 
 @router.put("/people/{ident}")
 def set_person(ident: int, data: PersonIn, user=Depends(require_rush_chair)):
+    """Change someone's Rush access, or whether they vote. Counts right away, even mid vote."""
     values = data.model_dump(exclude_none=True)
     if not values:
         raise HTTPException(status_code=400, detail="Nothing to change.")
@@ -447,6 +481,7 @@ def csv_file(name, header, rows):
 
 @router.get("/export/bids")
 def export_bids(user=Depends(require_rush_chair)):
+    """Download everyone with a bid, and how to reach them."""
     with get_db() as conn:
         rows = [r for r in get_rushees(conn, 0) if r["decision"] == "Bid"]
     keys = ("name", "phone", "grad_year", "dorm", "major", "hometown")
@@ -456,6 +491,7 @@ def export_bids(user=Depends(require_rush_chair)):
 
 @router.get("/export/all")
 def export_all(user=Depends(require_rush_chair)):
+    """Download every rushee with their answers, notes and comments."""
     with get_db() as conn:
         rushees = get_rushees(conn, 0)
         questions = conn.execute(

@@ -1,3 +1,8 @@
+"""House meeting and work party attendance: the events, who was at each one, and what they're worth.
+
+Everyone can see it. Admins can change both, and the pylortes can change work parties. The points are
+worked out in attendance_points.py from what's saved here, so they're never typed in twice.
+"""
 from datetime import date
 from typing import Literal
 
@@ -24,6 +29,7 @@ STATUS_LABELS = {"P": "present", "E": "excused", "I": "IQP", "A": "absent", None
 
 
 class SessionIn(BaseModel):
+    """One event: a house meeting, ritual, town hall, work party or other."""
     type: EventType
     held_on: date
     term: Term
@@ -33,12 +39,14 @@ class SessionIn(BaseModel):
 
 
 class Mark(BaseModel):
+    """How one person did: present, excused, IQP or absent."""
     brother_id: int
     status: Literal["P", "E", "I", "A"] | None  # None takes them off this day's list
     no_vote: bool = False
 
 
 class RollIn(BaseModel):
+    """Changes to an event's attendance, and its vote counts if there was a vote."""
     marks: list[Mark] = Field(default=[], max_length=2000)
     votes_for: int | None = Field(default=None, ge=0, le=10000)
     votes_against: int | None = Field(default=None, ge=0, le=10000)
@@ -46,6 +54,7 @@ class RollIn(BaseModel):
 
 
 class Rule(BaseModel):
+    """What one kind of event is worth when someone is present or absent."""
     type: EventType
     present: int = points_field()
     absent: int = points_field()
@@ -56,17 +65,20 @@ class RulesIn(BaseModel):
 
 
 class ImportIn(BaseModel):
+    """Text pasted from the chapter's attendance sheet."""
     text: str = Field(max_length=2_000_000)
     replace: bool = False
 
 
 def event_name(conn, event_type, held_on):
+    """An event's name for messages and the history, like "House Meeting 9/12/2026"."""
     label = conn.execute(
         "SELECT label FROM attendance_rules WHERE type = %s", (event_type,)).fetchone()["label"]
     return f"{label} {held_on.month}/{held_on.day}/{held_on.year}"
 
 
 def already_exists(data):
+    """The error for adding a second event of the same kind on one day."""
     return HTTPException(
         status_code=400,
         detail=f"There's already one of those on {data.held_on.month}/{data.held_on.day}. Open it to edit it.")
@@ -93,6 +105,7 @@ def add_people(conn, ident, new_members):
 
 @router.get("/{kind}")
 def get_attendance(kind: Kind, user=Depends(get_current_user)):
+    """Everything the House Meeting or Work Party page shows. New members don't get rituals."""
     rituals = not is_new_member(user)
     with get_db() as conn:
         rules = conn.execute(
@@ -134,6 +147,7 @@ def get_attendance(kind: Kind, user=Depends(get_current_user)):
 
 @router.post("/sessions")
 def add_session(data: SessionIn, user=Depends(require_manager)):
+    """Add an event with everyone marked absent to start with, then apply any excusals already approved for it."""
     check_manage(user, data.type)
     try:
         with get_db() as conn:
@@ -152,6 +166,7 @@ def add_session(data: SessionIn, user=Depends(require_manager)):
 
 @router.put("/sessions/{ident}")
 def edit_session(ident: int, data: SessionIn, user=Depends(require_manager)):
+    """Change an event's details. Moving it to another day or kind checks the excusals again."""
     try:
         with get_db() as conn:
             lock_excusals(conn)
@@ -184,6 +199,7 @@ def edit_session(ident: int, data: SessionIn, user=Depends(require_manager)):
 
 @router.delete("/sessions/{ident}")
 def remove_session(ident: int, user=Depends(require_manager)):
+    """Delete an event and its attendance, which also takes away the points it gave."""
     with get_db() as conn:
         session = find_session(conn, ident)
         check_manage(user, session["type"])
@@ -228,6 +244,7 @@ def save_roll(ident: int, data: RollIn, user=Depends(require_manager)):
 
 @router.put("/rules")
 def edit_rules(data: RulesIn, user=Depends(require_manager)):
+    """Change what each kind of event is worth. Past events change too."""
     for rule in data.rules:
         check_manage(user, rule.type)
     with get_db() as conn:

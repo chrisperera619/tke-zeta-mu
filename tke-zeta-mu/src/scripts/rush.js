@@ -27,6 +27,7 @@ const badge = (text, style) => `<span class="inline-block border rounded-md px-2
 export const decisionBadge = (decision) => (decision ? badge(decision === "Abstain" ? "Abstained" : decision, DECISION_COLORS[decision]) : "");
 const badges = (r) => `${r.interviewed ? badge("Interviewed", "bg-sky-950 text-sky-300 border-sky-800") : ""} ${decisionBadge(r.decision)}`;
 
+// The stars to rate someone with, and their average.
 export function stars(r) {
   return `<div data-stars="${r.id}" class="flex flex-wrap items-center gap-x-2 text-sm">
     <span role="group" aria-label="Your rating for ${esc(r.name)}">${[1, 2, 3, 4, 5].map((n) =>
@@ -35,11 +36,13 @@ export function stars(r) {
     <span class="text-zinc-400">${r.ratings ? `${r.average.toFixed(1)} / 5 (${plural(r.ratings, "rating")})` : "No ratings yet"}</span></div>`;
 }
 
+// Get everything again, and the open rushee.
 export async function refresh() {
   state.data = await send("GET", "");
   if (state.open) state.detail = await send("GET", `/rushees/${state.open}`);
 }
 
+// Save something, then get everything again and redraw.
 async function change(task, success) {
   const result = await task();
   if (dialog.open) dialog.close();
@@ -51,6 +54,7 @@ async function change(task, success) {
 
 /* ---------- Rushees ---------- */
 
+// The Rushees tab: the counts, the search and everyone's card.
 function rosterHtml() {
   const { rushees, is_chair } = state.data;
   const count = (test) => rushees.filter(test).length;
@@ -70,6 +74,7 @@ function rosterHtml() {
     <div id="roster">${cardsHtml()}</div>`;
 }
 
+// The cards that match the search and filter, in the chosen order.
 function cardsHtml() {
   const words = search.trim().toLowerCase();
   const list = state.data.rushees.filter((r) =>
@@ -96,6 +101,7 @@ const rusheeFields = (r = {}) => `
   ${textArea("Description", "description", r.description, 'rows="4" maxlength="3000"')}
   ${photoField(r.photo_id ? "(choose one to replace it)" : "")}`;
 
+// A rushee's details.
 export function factsHtml(r) {
   return `<dl class="grid sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">${[["Graduation year", r.grad_year], ["Major", r.major], ["Hometown", r.hometown],
     ["Dorm", r.dorm], ["Phone", r.phone], ["Grades", r.grades], ["Added by", r.added_by]].map(([label, value]) =>
@@ -103,6 +109,7 @@ export function factsHtml(r) {
     <div class="sm:col-span-2"><dt class="text-zinc-400">Description</dt><dd class="whitespace-pre-line wrap-anywhere">${esc(r.description) || "—"}</dd></div></dl>`;
 }
 
+// Comments or interview notes, with a box to add one if they can.
 export function notesHtml(r, kind, canWrite) {
   const list = r.notes.filter((n) => n.kind === kind);
   return `<ul class="space-y-3 mb-3">${list.map((n) => `<li class="bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-sm">
@@ -114,6 +121,7 @@ export function notesHtml(r, kind, canWrite) {
       <button class="${PLAIN} self-end">Post</button></form>` : ""}`;
 }
 
+// The interview questions. Only interviewers can type in them.
 function answersHtml(r) {
   const canEdit = state.data.is_interviewer;
   return `<p id="answers-status" role="status" class="text-sm text-zinc-400 mb-4">${canEdit
@@ -123,6 +131,7 @@ function answersHtml(r) {
       : `<div><p class="text-sm text-zinc-400">${esc(q.prompt)}</p><p class="whitespace-pre-line wrap-anywhere">${esc(r.answers[q.id]) || "—"}</p></div>`)).join("")}</div>`;
 }
 
+// One rushee's page.
 function detailHtml() {
   const r = state.detail;
   const part = (key, label) => `<button type="button" data-action="part" data-part="${key}" aria-pressed="${state.part === key}"
@@ -147,6 +156,7 @@ function detailHtml() {
 let waiting = {};
 let saveTimer;
 
+// Save interview answers typed since the last save. Also called before leaving, so none are lost.
 async function saveAnswers() {
   clearTimeout(saveTimer);
   if (!Object.keys(waiting).length) return;
@@ -172,6 +182,7 @@ async function saveAnswers() {
 
 /* ---------- Voting rounds ---------- */
 
+// The Voting tab: the way into live voting, and every round.
 function roundsHtml() {
   const { rounds, is_chair } = state.data;
   return `
@@ -181,6 +192,7 @@ function roundsHtml() {
     ${rounds.length ? [...rounds].reverse().map(roundHtml).join("") : `<p class="${CARD} text-zinc-400">No voting rounds yet.</p>`}`;
 }
 
+// One voting round, with its rushees in order.
 function roundHtml(item) {
   const chair = state.data.is_chair;
   const editing = editingRound === item.id;
@@ -207,6 +219,7 @@ const moveButtons = (count, i, action, attributes) =>
   button("↑", action, SMALL, `${attributes} data-by="-1" aria-label="Move up" ${i === 0 ? "disabled" : ""}`)
   + button("↓", action, SMALL, `${attributes} data-by="1" aria-label="Move down" ${i === count - 1 ? "disabled" : ""}`);
 
+// The list with one item moved up or down by one.
 function moved(list, item, by) {
   const order = [...list];
   const at = order.indexOf(item);
@@ -224,6 +237,7 @@ const roundFields = (r = { present: "", held_on: state.data.today, number: state
 
 /* ---------- Bid giveouts ---------- */
 
+// Everyone with a bid, in the order they go out.
 function giveoutList() {
   const saved = new Map(state.data.giveouts.map((g) => [g.rushee_id, g]));
   return state.data.rushees.filter((r) => r.decision === "Bid")
@@ -231,6 +245,7 @@ function giveoutList() {
     .sort((a, b) => a.car.position - b.car.position);
 }
 
+// The Bid Giveouts tab: who is driving to each person, and which cars are out.
 function giveoutsHtml() {
   const list = giveoutList();
   const out = list.filter((r) => r.car.sent_at && !r.car.returned_at).length;
@@ -272,6 +287,7 @@ const peopleHtml = () => `
 
 /* ---------- Page ---------- */
 
+// Draw the tabs and whatever is open.
 export function render() {
   const { is_chair } = state.data;
   const tabs = [["rushees", "Rushees"], ["voting", "Voting"], ...(is_chair ? [["giveouts", "Bid Giveouts"], ["questions", "Questions"], ["people", "People"]] : [])];
@@ -283,6 +299,7 @@ export function render() {
   if (state.tab === "voting") updateLive();
 }
 
+// Go to one rushee's page.
 async function openRushee(id) {
   state.detail = await send("GET", `/rushees/${id}`);
   state.open = id;
@@ -293,6 +310,7 @@ async function openRushee(id) {
   window.scrollTo(0, 0);
 }
 
+// Go to another tab, saving answers and leaving live voting first.
 async function openTab(tab) {
   await saveAnswers();
   if (tab !== "voting") await stopLive();
@@ -302,6 +320,7 @@ async function openTab(tab) {
   render();
 }
 
+// Save a rushee's details and photo.
 async function saveRushee(form, id) {
   const image = await readPhoto(form);
   const { photo: _, ...body } = values(form);

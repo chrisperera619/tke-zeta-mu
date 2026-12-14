@@ -47,6 +47,7 @@ const classOf = (b) => (b.school_year === "Senior" ? "Senior" : b.rush_class);
 const brother = (id) => data.brothers.find((b) => b.id === id);
 const tone = (n) => (n < 0 ? "text-red-400" : n === 0 ? "text-zinc-500" : "");
 
+// Get the points again. The server leaves ritual out for new members, so its column goes too.
 async function refresh() {
   data = await request("GET");
   // New members don't get ritual points.
@@ -71,6 +72,7 @@ async function change(action, success) {
 
 /* ---------- Tabs ---------- */
 
+// The tabs to show: the admin ones under Admin, or the ones everyone sees.
 function tabs() {
   if (admin) {
     return [["enter", "Enter Points"], ["brothers", "Manage Brothers"], ["positions", "Positions"],
@@ -83,6 +85,7 @@ function tabs() {
   ];
 }
 
+// Check before throwing away points that haven't been saved. Returns false if they want to stay.
 function leaveEdits() {
   if (edits.size && !confirm("You have unsaved points. Leave without saving them?")) return false;
   edits = new Map();
@@ -106,6 +109,7 @@ const VIEWS = {
   housing: renderHousing, enter: renderEnter, brothers: renderBrothers, settings: renderSettings, log: renderLog,
 };
 
+// Draw the tabs and whichever one is open.
 function render() {
   tabsEl.innerHTML = tabs().map(([key, label]) => tabButton(key, label, key === tab)).join("")
     + (data.can_edit && !admin ? adminLink("/admin") : "");
@@ -123,12 +127,14 @@ const GROUPS = [
   ["Junior", "Juniors"], ["Sophomore", "Sophomores"], ["Freshman", "Freshmen"],
 ];
 
+// The people in the chosen group, with their rank in it and how far behind the next person they are.
 function ranked() {
   const people = data.brothers.filter((b) =>
     group === "all" || (group === "in_house" ? b.in_house : classOf(b) === group));
   return people.map((b, i) => ({ ...b, rank: i + 1, diff: i ? people[i - 1].total - b.total : 0 }));
 }
 
+// What opens under a name: where their points came from, by column and by term.
 function detail(b) {
   const terms = data.terms.filter((t) => Object.values(b.terms[t.key]).some(Boolean));
   const parts = BREAKDOWN.filter(([key]) => b.breakdown[key]);
@@ -148,6 +154,7 @@ function detail(b) {
     ${b.term_totals.D_POST ? `<p class="text-xs text-zinc-400 mt-2">D Term points after housing count toward next year, not this total.</p>` : ""}`;
 }
 
+// The rows of the Standings table that match the search. Ranks don't change with the search.
 function standingsRows() {
   const needle = search.trim().toLowerCase();
   const rows = ranked().filter((b) => `${b.first_name} ${b.last_name}`.toLowerCase().includes(needle));
@@ -166,6 +173,7 @@ function standingsRows() {
   ).join("") || `<tr><td colspan="6" class="${TD} text-zinc-400">No one matches.</td></tr>`;
 }
 
+// The Standings tab.
 function renderStandings() {
   if (!data.brothers.length) { view.innerHTML = empty(); return; }
   view.innerHTML = `
@@ -184,6 +192,7 @@ function renderStandings() {
 
 /* ---------- Breakdown ---------- */
 
+// The Breakdown tab: every column for everyone, sorted by whichever one was clicked.
 function renderBreakdown() {
   if (!data.brothers.length) { view.innerHTML = empty(); return; }
   const value = (b) => (sortKey === "name" ? b.last_name : sortKey === "total" ? b.total : b.breakdown[sortKey]);
@@ -209,6 +218,7 @@ function renderBreakdown() {
 
 /* ---------- Statistics ---------- */
 
+// The Statistics tab: where the chapter's points come from, and averages by group.
 function renderStats() {
   if (!data.brothers.length) { view.innerHTML = empty(); return; }
   const sums = BREAKDOWN.map(([key, label]) => [label, data.brothers.reduce((n, b) => n + b.breakdown[key], 0)]);
@@ -244,11 +254,13 @@ function renderStats() {
 
 /* ---------- Positions ---------- */
 
+// Everyone for a drop-down, by last name, with Empty first.
 function brotherOptions(selected, list = data.brothers) {
   return `<option value="">Empty</option>${[...list].sort(byName).map((b) =>
     `<option value="${b.id}" ${b.id === selected ? "selected" : ""}>${esc(b.last_name)}</option>`).join("")}`;
 }
 
+// The Positions list. Admins can type in it.
 function renderPositions() {
   const edit = data.can_edit;
   const s = data.settings;
@@ -277,6 +289,7 @@ function renderPositions() {
       <button class="${PRIMARY}">Add position</button></form>` : ""}`;
 }
 
+// Save one row of Positions.
 async function savePosition(row) {
   const get = (name) => row.querySelector(`[name="${name}"]`).value;
   const id = Number(row.dataset.position);
@@ -297,6 +310,7 @@ async function savePosition(row) {
 
 /* ---------- Housing ---------- */
 
+// The Housing tab: who is in each room, and who still needs one.
 function renderHousing() {
   const edit = data.can_edit;
   const living = data.brothers.filter((b) => b.in_house);
@@ -340,6 +354,7 @@ function renderHousing() {
         || `<tr><td colspan="4" class="${TD} text-zinc-400">No one is marked as living in the house.</td></tr>`}</tbody></table></div>`;
 }
 
+// The box for adding or changing a room.
 function openRoom(id) {
   const r = data.rooms.find((room) => room.id === id);
   openDialog(`
@@ -355,6 +370,7 @@ function openRoom(id) {
 
 /* ---------- Enter points ---------- */
 
+// The Enter Points table, for typing or pasting points for one term.
 function renderEnter() {
   if (!data.brothers.length) { view.innerHTML = empty(); return; }
   // Same order as the spreadsheet's rows, so a pasted column lines up with the right people.
@@ -390,6 +406,7 @@ function renderEnter() {
   updateEditCount();
 }
 
+// Remember what was typed in a box. Anything that isn't a whole number turns red.
 function setCell(input) {
   const [id, category] = input.dataset.cell.split(":");
   const original = brother(Number(id)).terms[term][category];
@@ -402,6 +419,7 @@ function setCell(input) {
   input.classList.toggle("bg-amber-950", valid && value !== original);
 }
 
+// Say how many changes aren't saved, and only allow saving if they're all whole numbers.
 function updateEditCount() {
   const bad = [...edits.values()].filter((v) => v === null).length;
   document.getElementById("edit-count").textContent = bad
@@ -411,6 +429,7 @@ function updateEditCount() {
   view.querySelector('[data-action="undo-points"]').disabled = !edits.size;
 }
 
+// Save every changed box at once.
 async function savePoints() {
   const entries = [...edits].map(([key, points]) => {
     const [id, category] = key.split(":");
@@ -426,6 +445,7 @@ async function savePoints() {
 
 const AWAY = [{ key: "", label: "Not away" }, ...["A", "B", "C", "D"].map((t) => ({ key: t, label: `${t} Term` }))];
 
+// Set the term someone is away on IQP, and say what that took them off.
 async function setAway(select) {
   const b = brother(Number(select.dataset.away));
   const to = select.value;
@@ -440,6 +460,7 @@ async function setAway(select) {
   view.querySelector(`[data-away="${b.id}"]`)?.focus();
 }
 
+// The Manage Brothers list.
 function renderBrothers() {
   const people = [...data.brothers].sort(byName);
   view.innerHTML = `
@@ -454,11 +475,13 @@ function renderBrothers() {
         <td class="${TD}">${button("Edit", "edit-brother", PLAIN, `data-id="${b.id}" aria-label="Edit ${esc(b.last_name)}"`)}</td></tr>`).join("")}</tbody></table></div>` : empty()}`;
 }
 
+// Show something in the pop-up box.
 function openDialog(html) {
   dialog.innerHTML = html;
   dialog.showModal();
 }
 
+// The box for adding or changing someone on the brother list.
 function openBrother(id) {
   const b = data.brothers.find((x) => x.id === id) ?? {
     last_name: "", first_name: "", school_year: "Freshman", rush_class: "Freshman", in_house: false, new_member: false,
@@ -486,6 +509,7 @@ function openBrother(id) {
 
 /* ---------- Settings and import ---------- */
 
+// The numbers the point rules use, and importing the master sheet.
 function renderSettings() {
   const s = data.settings;
   const check = (name, label) => `<label class="flex items-center gap-2 text-sm"><input name="${name}" type="checkbox" ${s[name] ? "checked" : ""} class="accent-red-600" />${label}</label>`;
@@ -513,6 +537,7 @@ function renderSettings() {
 
 let pendingImport = null;
 
+// Show what an import would do. Nothing is saved until they confirm it.
 async function checkImport(form) {
   const out = document.getElementById("import-result");
   pendingImport = null;
@@ -537,6 +562,7 @@ async function checkImport(form) {
 
 /* ---------- History ---------- */
 
+// The History tab.
 async function renderLog() {
   view.innerHTML = "Loading history...";
   try {
@@ -591,6 +617,7 @@ const ACTIONS = {
   },
 };
 
+// Buttons: run the ACTIONS entry named in data-action.
 async function runAction(e) {
   const target = e.target.closest("[data-action]");
   if (!target) return;
@@ -672,6 +699,7 @@ view.addEventListener("paste", (e) => {
   updateEditCount();
 });
 
+// Save a box as a new item, or over the one it was opened for. Errors show inside the box.
 async function submitDialog(form, path, body, success) {
   const save = form.querySelector("button:not([type])");
   save.disabled = true;
@@ -725,6 +753,7 @@ const FORMS = {
   import: checkImport,
 };
 
+// Forms: run the FORMS entry named in data-form.
 async function runForm(e) {
   const run = FORMS[e.target.dataset.form];
   if (!run) return;

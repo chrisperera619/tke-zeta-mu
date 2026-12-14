@@ -13,6 +13,7 @@ const deleteButton = (e) => button("Delete", "delete-excusal", DANGER, `data-id=
 const statusText = (e) => `<span class="${STATUS[e.status][1]}">${STATUS[e.status][0]}</span>`;
 const fullName = (e) => esc(`${e.first_name} ${e.last_name}`.trim());
 
+// The form for sending an excusal, and the ones this person already sent.
 export function excusalFormHtml({ brothers, rules, excusals, isParty, day }) {
   const label = (type) => esc(rules.find((r) => r.type === type).label);
   const people = [...brothers]
@@ -41,6 +42,7 @@ export function excusalFormHtml({ brothers, rules, excusals, isParty, day }) {
       : `<p class="${CARD} text-zinc-400">None yet.</p>`}`;
 }
 
+// Excusals waiting for a decision, then the ones already decided.
 export function approvalsHtml({ rules, excusals, isParty, day }) {
   const label = (type) => esc(rules.find((r) => r.type === type).label);
   return `

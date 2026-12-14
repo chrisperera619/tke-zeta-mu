@@ -1,43 +1,18 @@
-# Astro Starter Kit: Minimal
+# The pages
 
-```sh
-npm create astro@latest -- --template minimal
-```
+This folder is everything people see, built with [Astro](https://docs.astro.build) and Tailwind. The server is in
+`../backend`. Start with the [main README](../README.md), which says how to run both.
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+| Folder | What it is |
+| --- | --- |
+| `src/pages/` | One file per page. The file name is the address, so `wash.astro` is `/wash`. |
+| `src/layouts/` | The menu and login check around every page, and the extra tabs around Admin pages. |
+| `src/scripts/` | What draws each page and makes it work. |
+| `src/data/eboard.json` | The exec board on the home page. |
+| `public/` | Images and icons. |
 
-## 🚀 Project Structure
-
-Inside of your Astro project, you'll see the following folders and files:
-
-```text
-/
-├── public/
-├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
-```
-
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
-
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
-
-Any static assets, like images, can be placed in the `public/` directory.
-
-## 🧞 Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
-
-## 👀 Want to learn more?
-
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+| Command | What it does |
+| --- | --- |
+| `npm install` | Get what it needs, the first time |
+| `npm run dev` | Run the pages at http://localhost:4321. **Set `API_TARGET` first, or it uses the live website's data.** |
+| `npm run build` | Build the finished pages into `dist/` |

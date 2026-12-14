@@ -38,6 +38,7 @@ def wash_points(conn):
 
 
 def wash_terms(conn):
+    """The (term, category) pairs that have a Wash/Wait On calendar."""
     return {(r["term"], CATEGORY) for r in conn.execute("SELECT DISTINCT term FROM wash_calendars").fetchall()}
 
 

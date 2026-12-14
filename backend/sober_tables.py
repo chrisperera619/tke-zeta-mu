@@ -34,6 +34,7 @@ TABLES = """
 
 
 def create_sober_tables(cur):
+    """Make the tables. Safe to run again."""
     cur.execute(TABLES)
 
 

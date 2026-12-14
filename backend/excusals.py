@@ -23,6 +23,7 @@ MAX_DAYS_AWAY = 366
 
 
 class ExcusalIn(BaseModel):
+    """A request to be excused from one kind of event on one date."""
     brother_id: int
     type: Literal["HM", "R", "WP"]
     held_on: date
@@ -34,6 +35,7 @@ class DecisionIn(BaseModel):
 
 
 def describe(conn, excusal):
+    """What an excusal is for, like "Ritual 9/12/2026"."""
     label = conn.execute(
         "SELECT label FROM attendance_rules WHERE type = %s", (excusal["type"],)).fetchone()["label"]
     day = excusal["held_on"]
@@ -95,6 +97,7 @@ def get_excusals(kind: Kind, user=Depends(get_current_user)):
 
 @router.post("")
 def submit_excusal(data: ExcusalIn, user=Depends(get_current_user)):
+    """Send a request. It waits until an admin, or a pylortes for work parties, decides on it."""
     if data.type == "R" and is_new_member(user):
         raise HTTPException(status_code=403, detail="New members don't have access to that.")
     try:
@@ -134,6 +137,7 @@ def delete_excusal(ident: int, user=Depends(get_current_user)):
 
 @router.put("/{ident}/decision")
 def decide_excusal(ident: int, data: DecisionIn, user=Depends(require_manager)):
+    """Approve or deny a request. Changing the answer later also fixes the attendance."""
     try:
         with get_db() as conn:
             lock_excusals(conn)

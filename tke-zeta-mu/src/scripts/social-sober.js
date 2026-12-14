@@ -11,6 +11,7 @@ const COLORS = { Party: "border-l-red-500!", Social: "border-l-sky-400!", Semi: 
 let month = ""; // "2026-12"
 let roles = null; // the exec board and risk managers while they're being changed: { brother id: role }
 
+// Get the sober dates again. Opens on this month.
 export async function loadSober() {
   state.sober = await send("GET", "/sober");
   month ||= state.sober.today.slice(0, 7);
@@ -30,6 +31,7 @@ const duties = (id, role) => state.sober.dates.filter((d) => d.held_on >= state.
 
 /* ---------- The month ---------- */
 
+// Who is on a date, and how many spots are open.
 function namesHtml(d) {
   return ROLES.map(([role, label, count]) => {
     const on = onIt(d, role);
@@ -44,6 +46,7 @@ function namesHtml(d) {
 const eventHtml = (d) => button(`<span class="block font-bold text-white">${title(d)}</span>${namesHtml(d)}`, "sober-night",
   `${EVENT} hover:bg-zinc-700 ${COLORS[d.type]} ${d.spots.some((s) => s.brother_id === state.sober.me) ? "ring-2 ring-white" : ""}`, `data-id="${d.id}"`);
 
+// The calendar.
 function monthHtml() {
   const { dates, today, can_edit } = state.sober;
   return monthGrid({ month, today, empty: "No dates this month.", phoneDays: [...new Set(dates.map((d) => d.held_on).filter((d) => d.startsWith(month)))],
@@ -51,6 +54,7 @@ function monthHtml() {
     body: (date) => dates.filter((d) => d.held_on === date).map(eventHtml).join("") });
 }
 
+// The dates this person is sober, if there are any coming up.
 function mineHtml() {
   const { dates, me, today } = state.sober;
   const next = dates.filter((d) => d.held_on >= today && d.spots.some((s) => s.brother_id === me));
@@ -58,6 +62,7 @@ function mineHtml() {
 }
 
 /** Like the sheet's list, people who haven't been a sober brother yet. Officers and risk managers, current or past, and new members don't have to. */
+// Brothers who haven't done one this school year.
 function neededHtml() {
   const list = state.sober.people.filter((p) => !p.new_member && !p.role && !duties(p.id, "brother"));
   return `<details class="${CARD} mt-6 text-sm"><summary class="cursor-pointer font-semibold text-zinc-100">Still need to do a sober duty this year (${list.length})</summary>
@@ -65,6 +70,7 @@ function neededHtml() {
     <ul class="grid grid-cols-2 gap-1 sm:grid-cols-4 lg:grid-cols-6">${list.map((p) => `<li>${esc(p.last_name)}</li>`).join("")}</ul></details>`;
 }
 
+// The Sober Duty tab.
 export function soberHtml() {
   const { can_edit, people, today } = state.sober;
   const ready = people.some((p) => ["prytanis", "exec"].includes(p.role)) && people.some((p) => p.role === "risk");
@@ -78,6 +84,7 @@ export function soberHtml() {
 
 /* ---------- One night ---------- */
 
+// The drop-down for one spot, with how many each person has done. People who usually do it come first.
 function spotSelect(d, role, seat) {
   const on = onIt(d, role).find((s) => s.seat === seat);
   const taken = new Set(d.spots.filter((s) => s !== on).map((s) => s.brother_id));
@@ -88,6 +95,7 @@ function spotSelect(d, role, seat) {
     <option value="">Open</option><optgroup label="${{ officer: "Exec board", risk: "Risk managers", brother: "Brothers" }[role]}">${list(free.filter(fits))}</optgroup><optgroup label="Everyone else">${list(free.filter((p) => !fits(p)))}</optgroup></select>`;
 }
 
+// The box for one date: who is on it, and for chairs, changing that.
 function nightDialog(id) {
   const d = night(id);
   const { can_edit } = state.sober;
@@ -102,6 +110,7 @@ function nightDialog(id) {
     <div class="flex items-center gap-2">${button(can_edit ? "Done" : "Close", "close-dialog", PRIMARY)}${can_edit ? `${button("Edit date", "sober-edit", PLAIN, `data-id="${id}"`)}<span class="ml-auto">${button("Delete", "sober-delete", LINK, `data-id="${id}"`)}</span>` : ""}</div></form>`);
 }
 
+// The box for adding or changing a date.
 function dateDialog(d, held_on = "") {
   const v = d ?? { held_on, type: "Party", notes: "", ...countsFor("Party") };
   dialogForm("sober-date", d ? "Edit date" : "Add a date", `
@@ -116,6 +125,7 @@ function dateDialog(d, held_on = "") {
 const countsFor = (type) => Object.fromEntries(ROLES.map(([, , count], i) => [count, state.sober.types[type][i]]));
 
 /** Save, then redraw the calendar and keep the night open. */
+// Save something, then get the dates again. Stays on the date if its `id` is given.
 async function save(task, id) {
   const result = await task();
   await loadSober();
@@ -132,6 +142,7 @@ const LISTS = [["prytanis", "Prytanis", "Always sober at parties."], ["exec", "R
   ["past_risk", "Past risk managers", "They don't have to be a sober brother."]];
 
 /** The exec board from the home page, without rush chairs. */
+// Match the exec board on the home page to the brother list. The rush chair isn't included.
 function fromHomePage() {
   const found = {}, missing = [];
   for (const { role, name } of eboard.filter((o) => !/rush/i.test(o.role))) {
@@ -142,6 +153,7 @@ function fromHomePage() {
   return { found, missing };
 }
 
+// The box for who counts as exec board or a risk manager.
 function peopleDialog(note = "") {
   const free = state.sober.people.filter((p) => !roles[p.id]);
   openDialog(`<form data-form="sober-people" class="space-y-5"><h2 class="text-xl font-bold">Exec board and risk managers</h2>${note ? `<p class="text-sm text-amber-300">${note}</p>` : ""}

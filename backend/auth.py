@@ -1,3 +1,8 @@
+"""Who is logged in, and what they're allowed to do.
+
+Nearly every route gets its user from one of the functions here, usually with Depends(...). The pages hide
+buttons people can't use, but this is what actually stops them.
+"""
 from fastapi import Cookie, Depends, HTTPException, Request
 
 from database import get_db
@@ -33,6 +38,7 @@ def is_new_member(user):
 
 
 def check_new_member(user, request):
+    """Refuse anything that isn't in NEW_MEMBER_CAN."""
     route = getattr(request.scope.get("route"), "path", None)
     if (request.method, route) not in NEW_MEMBER_CAN:
         raise HTTPException(status_code=403, detail="New members don't have access to that.")
@@ -41,6 +47,7 @@ def check_new_member(user, request):
 
 
 def get_current_user(request: Request, session_token: str | None = Cookie(default=None)):
+    """The logged in account, from the session cookie. Use this for anything everyone can see."""
     if not session_token:
         raise HTTPException(status_code=401, detail="Not logged in")
     with get_db() as conn:
@@ -74,6 +81,7 @@ def can_manage(user, kind):
 
 
 def check_manage(user, event_type):
+    """Refuse if this account can't change the page this type of event is on."""
     if not can_manage(user, "work_party" if event_type == "WP" else "house_meeting"):
         raise HTTPException(status_code=403, detail="You only have access to change Work Party.")
 
@@ -86,6 +94,7 @@ def require_manager(user=Depends(get_current_user)):
 
 
 def require_admin(user=Depends(get_current_user)):
+    """Website admins only."""
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     return user
@@ -94,14 +103,17 @@ def require_admin(user=Depends(get_current_user)):
 # Rush and Social each have their own levels, given out on their People tabs. Website admins can
 # do everything in both.
 def is_rush_chair(user):
+    """Runs rush: decisions, voting rounds, bid giveouts and who has Rush access."""
     return user["role"] == "admin" or user["rush_role"] == "chair"
 
 
 def is_interviewer(user):
+    """Can fill in interviews. Rush chairs can too."""
     return is_rush_chair(user) or user["rush_role"] == "interviewer"
 
 
 def is_social_chair(user):
+    """Runs social: parties, the front door, the blacklist, sober duty and who has Social access."""
     return user["role"] == "admin" or user["social_role"] == "chair"
 
 
@@ -116,10 +128,12 @@ def can_add_guests(user):
 
 
 def can_edit_payments(user):
+    """Can change who has paid social: admins, social chairs and the Hypophetes."""
     return is_social_chair(user) or user["social_role"] == "hypophetes"
 
 
 def requires(check, message):
+    """Make a Depends() check out of one of the functions above, with the message to show if it fails."""
     def dependency(user=Depends(get_current_user)):
         if not check(user):
             raise HTTPException(status_code=403, detail=message)

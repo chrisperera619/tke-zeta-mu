@@ -13,6 +13,7 @@ export const send = (method, path, body) => request(method, `/api/jobs${path}`, 
 export const here = (path = "") => `/calendars/${state.data.calendar.id}${path}`;
 
 /** Load a house. Without one, the server picks the house this person has jobs in. */
+// Get a house's jobs again. Stays on the same calendar unless the house changes.
 export async function refresh(house = state.data?.house, calendar = house === state.data?.house ? state.data?.calendar?.id : null) {
   const query = new URLSearchParams({ ...(house && { house }), ...(calendar && { calendar }) });
   state.data = await send("GET", `?${query}`);
@@ -23,6 +24,7 @@ let draw;
 export const setDraw = (fn) => { draw = fn; };
 
 /** Save something, then show the page as it is now. */
+// Save something, then get everything again and redraw. `message` can be made from the result.
 export async function change(task, message = "Saved.", calendar) {
   const result = await task();
   await refresh(state.data.house, calendar ?? state.data.calendar?.id);

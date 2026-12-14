@@ -1,4 +1,6 @@
 ---
+// The frame around every page: the menu, the Users panel and the excusals pop-up. It also checks who is
+// logged in, and stays hidden until it knows. The server checks everything again.
 import "../styles/global.css";
 const { title = "Tau Kappa Epsilon — Zeta Mu", requireAuth = true } = Astro.props;
 const currentPath = Astro.url.pathname.replace(/(.)\/$/, "$1");
@@ -123,12 +125,14 @@ const navLinks = [
         showMenu(menu.classList.contains("hidden"));
       });
 
+      // Make text safe to put in HTML.
       function esc(s) {
         return String(s).replace(/[&<>"']/g, (c) => ({
           "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
         }[c]));
       }
 
+      // Fill in the Users panel: accounts to approve, and what everyone else can do.
       async function loadUsers(badgeEl, currentUserId) {
         const res = await fetch(`${API}/api/admin/users`, { credentials: "include" });
         if (!res.ok) return;
@@ -274,6 +278,7 @@ const navLinks = [
       const SEEN = "excusals-seen";
       let waiting = {};
 
+      // The newest excusal this person already closed the pop-up for.
       function seenExcusals() {
         try {
           return JSON.parse(localStorage.getItem(SEEN)) ?? {};
@@ -282,6 +287,7 @@ const navLinks = [
         }
       }
 
+      // Show the pop-up if there are excusals waiting.
       async function checkExcusals() {
         if (document.hidden) return;
         try {
@@ -306,6 +312,7 @@ const navLinks = [
         if (alertEl.innerHTML !== html) alertEl.innerHTML = html;
       }
 
+      // Keep checking while the page is open.
       function watchExcusals() {
         alertEl.addEventListener("click", (e) => {
           if (!e.target.closest("[data-close-alert]")) return;
@@ -320,6 +327,7 @@ const navLinks = [
         checkExcusals();
       }
 
+      // Find out who is logged in, then send them somewhere else or show the parts of the menu they get.
       async function checkAuth() {
         try {
           const res = await fetch(`${API}/api/me`, { credentials: "include" });

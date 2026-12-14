@@ -22,6 +22,7 @@ const switches = switching({ send, change, label: spotLabel,
 
 /* ---------- The top of the calendar: what this person has to do ---------- */
 
+// Asks who they are on the brother list, if their account isn't set up yet.
 function pickNameHtml() {
   const { brothers, claimed } = state.data;
   return `<form data-form="me" class="${CARD} mb-6 flex flex-wrap items-end gap-3">
@@ -33,6 +34,7 @@ function pickNameHtml() {
 const markHelp = () => `<p class="mt-2 text-xs text-zinc-400">${state.data.view_only ? "After you do a job, an admin marks it and you get the points."
   : "After you do a job, mark it here. An admin has to approve it before you get the points."}</p>`;
 
+// One of this person's own jobs, with what they can do about it.
 function mySpotHtml(s) {
   const { today, can_edit, calendar } = state.data;
   const [label, color] = look(s);
@@ -52,6 +54,7 @@ const toShow = (s) => (s.day >= state.week && s.day <= addDays(state.week, 6))
   || (s.day < state.data.today && (s.status === "claimed" || (s.status === "planned" && !s.little)) && !isOff(s.day));
 
 /** New members don't sign up. They see the jobs their big is on. */
+// A new member's jobs, which are whatever their big has.
 function withBigHtml(me, big) {
   if (!big) return `<p class="${CARD} mb-6 text-sm">New members do wash and wait on with their big. Yours isn't set yet, so ask an admin.</p>`;
   const jobs = state.data.spots.flatMap((s) => onSpot(s).filter((p) => p.little && p.brother_id === me)).filter(toShow);
@@ -59,6 +62,7 @@ function withBigHtml(me, big) {
     ${jobs.length ? `<ul class="mt-3">${jobs.map(mySpotHtml).join("")}</ul>${markHelp()}` : '<p class="mt-2 text-zinc-400">They aren\'t on anything this week.</p>'}</section>`;
 }
 
+// This person's jobs for the week, and how many more they need.
 function mineHtml() {
   const { me, calendar, spots, meal_plan, week_excusals, today } = state.data;
   if (!me) return state.data.view_only ? "" : pickNameHtml();
@@ -78,6 +82,7 @@ function mineHtml() {
 
 /* ---------- The month ---------- */
 
+// Who has a seat, or the button to take it.
 function seatHtml(day, meal, job, seat, first) {
   const { spots, me, can_edit, today, calendar } = state.data;
   const at = `data-day="${day}" data-meal="${meal}" data-job="${job}" data-seat="${seat}"`;
@@ -108,6 +113,7 @@ const hasMeal = (day, meal) => inTerm(day) && state.data.calendar[`${meal}_days`
 const hasAny = (day) => MEALS.some(([meal]) => hasMeal(day, meal));
 
 /** Undoing a day off, or making one. Everyone else just sees that it's off. */
+// The day off label, or the button admins make one with.
 function dayOffHtml(day) {
   const { calendar, can_edit } = state.data;
   const off = isOff(day);
@@ -115,6 +121,7 @@ function dayOffHtml(day) {
   return off ? '<span class="text-[11px] text-purple-300">Day off</span>' : "";
 }
 
+// One meal on one day of the calendar.
 function mealHtml(day, meal, label) {
   const { calendar, spots, me } = state.data;
   const seats = Array.from({ length: calendar.people_per_job }, (_, i) => i + 1);
@@ -127,6 +134,7 @@ function mealHtml(day, meal, label) {
     }).join("")}</div></div>`;
 }
 
+// For admins: who hasn't signed up this week, and the autofill button.
 function needHtml() {
   const { can_edit, calendar, week_excusals } = state.data;
   if (!can_edit) return "";
@@ -141,6 +149,7 @@ function needHtml() {
     ${excused.length ? `<h3 class="mt-4 mb-2 font-semibold">Excused this week</h3><ul class="flex flex-wrap gap-2">${excused.map((e) => `<li class="flex items-center gap-2 rounded-lg border border-purple-600 px-2 py-1">${nameOf(e.brother_id)}${calendar.closed ? "" : button("Undo", "unexcuse-week", LINK, `data-id="${e.brother_id}"`)}</li>`).join("")}</ul>` : ""}</section>`;
 }
 
+// The Calendar tab.
 function calendarHtml() {
   const { calendar } = state.data;
   const days = [0, 1, 2, 3, 4, 5, 6].filter((d) => calendar.lunch_days.includes(d) || calendar.dinner_days.includes(d));
@@ -166,6 +175,7 @@ const markButtons = (p, marks = MARKS) => marksFor(p, marks).map(([status, label
 const bothButton = (s) => (onSpot(s).length > 1 ? button(onSpot(s).length === 2 ? "Both did it" : "They all did it", "mark-both", PRIMARY, `data-id="${s.id}"`) : "");
 
 /** One line for each person on the job, with their mark and buttons to change it. */
+// Everyone on a job, with buttons for admins to mark how it went. `always` lets them change a mark.
 function peopleHtml(s, marks, always = false) {
   return onSpot(s).map((p) => {
     const open = ["planned", "claimed"].includes(p.status);
@@ -175,6 +185,7 @@ function peopleHtml(s, marks, always = false) {
   }).join("");
 }
 
+// The Approve tab: requests to switch, jobs people say they did, and past ones nobody marked.
 function approveHtml() {
   const waiting = toApprove(), late = notMarked();
   const card = (s) => `<li class="${CARD} text-sm"><div class="mb-2 flex flex-wrap items-center gap-3"><p class="grow text-zinc-300">${spotLabel(s)}${s.autofilled ? " (autofilled)" : ""}</p>${bothButton(s)}</div>${peopleHtml(s, MARKS)}</li>`;
@@ -187,6 +198,7 @@ function approveHtml() {
 
 /* ---------- Pop-ups ---------- */
 
+// The box an admin gets from tapping a seat: mark it, or give it to someone.
 function seatDialog({ day, meal, job, seat }) {
   const { spots, brothers, calendar, today } = state.data;
   const s = spots.find((x) => x.day === day && x.meal === meal && x.job === job && x.seat === Number(seat));
@@ -204,6 +216,7 @@ function seatDialog({ day, meal, job, seat }) {
 
 let plan = null;
 
+// Show who autofill would put where. Nothing is saved until they confirm it.
 async function planAutofill() {
   plan = { week: state.week, ...await send("POST", here("/autofill"), { week: state.week }) };
   const { picks, left_out: leftOut, still_open: open } = plan;
@@ -222,6 +235,7 @@ async function planAutofill() {
 const ADMIN = view.dataset.admin;
 if (ADMIN) state.tab = "setup";
 
+// Draw the tabs and whichever one is open.
 function render() {
   const { data } = state;
   const { calendar, calendars, can_edit } = data;
@@ -245,6 +259,7 @@ const claim = (id, body) => change(() => send("PUT", `/spots/${id}/claim`, body)
 const saveMarks = (marks, message) => change(() => send("PUT", "/spots/status", { marks }), message);
 const excuseWeek = (id, excused) => change(() => send("PUT", here("/week-excusal"), { week: state.week, brother_id: id, excused }), `${person(id).last_name} ${excused ? "is excused" : "isn't excused"} this week.`);
 
+// Go to another week.
 function showWeek(week) {
   setWeek(week);
   render();

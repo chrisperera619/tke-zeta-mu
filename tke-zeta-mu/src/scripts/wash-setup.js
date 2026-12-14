@@ -5,6 +5,7 @@ import { WEEKDAYS, change, everyone, here, isAway, isOff, nameOf, people, person
 
 /* ---------- Points ---------- */
 
+// The Points tab: how many jobs everyone had, how they went, and points added by hand.
 export function pointsHtml() {
   const { brothers, adjustments, meal_plan, can_edit, calendar, terms } = state.data;
   const jobs = everyone();
@@ -27,6 +28,7 @@ export function pointsHtml() {
 
 /* ---------- Setup ---------- */
 
+// Who is on the meal plan.
 function mealPlanHtml() {
   const { brothers, calendar, meal_plan } = state.data;
   const group = brothers.filter((b) => !b.new_member && !isAway(b.id));
@@ -43,6 +45,7 @@ function mealPlanHtml() {
     <button class="${PRIMARY}">Save meal plan</button></form>`;
 }
 
+// Each new member's big.
 function bigsHtml() {
   const { brothers } = state.data;
   const list = people(brothers.filter((b) => !b.new_member)).map((b) => (isAway(b.key) ? { ...b, label: `${b.label} (away on IQP)` } : b));
@@ -56,6 +59,7 @@ function bigsHtml() {
       ${button("Save these pairs", "paste-bigs")}<p id="big-missing" role="status" class="mt-2 text-amber-300"></p></details>` : ""}</section>`;
 }
 
+// Who each account is on the brother list.
 function accountsHtml() {
   const { accounts, brothers } = state.data;
   const list = people(brothers);
@@ -65,6 +69,7 @@ function accountsHtml() {
       <select data-change="account" data-account="${a.id}" aria-label="Who ${esc(a.name)} is" class="${INPUT} py-1!">${options([{ key: "", label: "Not set" }, ...list], a.brother_id ?? "")}</select></li>`).join("")}</ul></section>`;
 }
 
+// Everything admins set up for Wash/Wait On, starting with its term.
 export function setupHtml() {
   const { calendar: c, terms } = state.data;
   if (!c) return `<section class="${CARD}"><h2 class="mb-2 text-lg font-bold">Start your first term</h2><p class="mb-4 text-sm text-zinc-400">Pick the dates and which days have meals. Then add the people on the meal plan.</p>${button("New term", "new-calendar", PRIMARY)}</section>`;
@@ -80,6 +85,7 @@ export function setupHtml() {
 
 export const peopleHtml = () => bigsHtml() + accountsHtml();
 
+// The box for starting or changing a term.
 function calendarDialog(c) {
   const { terms, typed_terms: typed } = state.data;
   const numbers = (label, name, value, extra) => field(label, name, value, `type="number" step="1" required ${extra}`);

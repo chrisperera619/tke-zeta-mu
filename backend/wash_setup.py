@@ -14,6 +14,7 @@ router = APIRouter(prefix="/api/wash")
 
 
 class CalendarIn(BaseModel):
+    """A term: its dates, which days have meals, how many people each job needs, and the points."""
     name: str = Field(min_length=1, max_length=60, pattern=r"\S")
     term: Term
     starts_on: date
@@ -28,14 +29,17 @@ class CalendarIn(BaseModel):
 
 
 class AccountIn(BaseModel):
+    """Who an account is on the brother list, or nobody."""
     brother_id: int | None
 
 
 class PeopleIn(BaseModel):
+    """Everyone on the meal plan."""
     brother_ids: list[int] = Field(max_length=1000)
 
 
 class Pair(BaseModel):
+    """A new member and their big."""
     brother_id: int
     big_id: int | None
 
@@ -45,6 +49,7 @@ class PairsIn(BaseModel):
 
 
 class PointsIn(BaseModel):
+    """Extra points an admin gives someone by hand."""
     points: int = Field(ge=-10000, le=10000)
 
 
@@ -54,6 +59,7 @@ class DayOffIn(BaseModel):
 
 
 class WeekExcusalIn(BaseModel):
+    """Whether someone has to do a job in one week."""
     week: date
     brother_id: int
     excused: bool
@@ -64,6 +70,7 @@ class ClosedIn(BaseModel):
 
 
 def calendar_values(data):
+    """Check a calendar's dates, and tidy it up to save."""
     if data.ends_on < data.starts_on:
         raise bad("The last day has to be after the first day.")
     if (data.ends_on - data.starts_on).days > 200:
@@ -75,6 +82,7 @@ def calendar_values(data):
 
 @router.post("/calendars")
 def add_calendar(data: CalendarIn, user=Depends(require_admin)):
+    """Start a term. The meal plan is copied from the last one."""
     values = calendar_values(data)
     with get_db() as conn:
         # Start with the same meal plan as last time.
@@ -93,6 +101,7 @@ def add_calendar(data: CalendarIn, user=Depends(require_admin)):
 
 @router.put("/calendars/{ident}")
 def edit_calendar(ident: int, data: CalendarIn, user=Depends(require_admin)):
+    """Change a term's setup. Refuses anything that would drop people who are signed up."""
     values = calendar_values(data)
     with get_db() as conn:
         open_calendar(conn, ident)
@@ -123,6 +132,7 @@ def close_calendar(ident: int, data: ClosedIn, user=Depends(require_admin)):
 
 @router.delete("/calendars/{ident}")
 def remove_calendar(ident: int, user=Depends(require_admin)):
+    """Delete a term, its jobs and all the points from it."""
     with get_db() as conn:
         name = delete(conn, "wash_calendars", ident, "name")
         log(conn, user, f"Deleted Wash/Wait On calendar {name} and its points")
@@ -131,6 +141,7 @@ def remove_calendar(ident: int, user=Depends(require_admin)):
 
 @router.put("/calendars/{ident}/meal-plan")
 def set_meal_plan(ident: int, data: PeopleIn, user=Depends(require_admin)):
+    """Save who is on the meal plan. They're the ones who have to do wash and wait on."""
     with get_db() as conn:
         calendar = open_calendar(conn, ident)
         names = brother_names(conn, data.brother_ids)
@@ -171,6 +182,7 @@ def excuse_week(ident: int, data: WeekExcusalIn, user=Depends(require_admin)):
 
 @router.put("/calendars/{ident}/day-off")
 def set_day_off(ident: int, data: DayOffIn, user=Depends(require_admin)):
+    """Make a day off, when nobody gains or loses points, or undo that."""
     with get_db() as conn:
         calendar = open_calendar(conn, ident)
         if not calendar["starts_on"] <= data.day <= calendar["ends_on"]:
@@ -215,6 +227,7 @@ def set_bigs(data: PairsIn, user=Depends(require_admin)):
 
 @router.put("/accounts/{user_id}")
 def set_account(user_id: int, data: AccountIn, user=Depends(require_admin)):
+    """Change who an account is on the brother list."""
     with get_db() as conn:
         account = link_account(conn, user_id, data.brother_id)
         name = brother_names(conn, (data.brother_id,)).get(data.brother_id, "nobody")

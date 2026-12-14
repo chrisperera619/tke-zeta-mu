@@ -27,6 +27,7 @@ export const weekday = (text) => toDate(text).getUTCDay();
 export const sunday = (text) => addDays(text, -weekday(text));
 export const shortDay = (text) => `${Number(text.slice(5, 7))}/${Number(text.slice(8))}`;
 
+// The Sunday of every week in the term.
 export function weeks() {
   const { starts_on, ends_on } = state.data.calendar;
   const list = [];
@@ -52,6 +53,7 @@ export const spotLabel = (s) => `${WEEKDAYS[weekday(s.day)]} ${shortDay(s.day)},
 export const look = (s) => (s.little && s.status === "missed" && !isOff(s.day) ? ["Didn't go", STATUS.planned[1]] : STATUS[isOff(s.day) ? "excused" : s.status === "planned" && s.autofilled ? "autofilled" : s.status]);
 
 /** Everyone on a spot: whoever signed up, then the new members with them, each with their own mark. */
+// Everyone on a job: whoever has it, then any new members who go along.
 export function onSpot(s) {
   const marks = state.data.little_marks.filter((m) => m.spot_id === s.id);
   const ids = new Set([...littles(s.brother_id).map((b) => b.id), ...marks.map((m) => m.brother_id)]);
@@ -70,6 +72,7 @@ export const people = (list) => [...list].sort((a, b) => a.last_name.localeCompa
   .map((b) => ({ key: b.id, label: esc(b.first_name ? `${b.last_name}, ${b.first_name}` : b.last_name) }));
 
 /** People on the meal plan who still need to sign up that week. */
+// People on the meal plan who haven't signed up for enough that week.
 export function stillNeed(week) {
   const { calendar, meal_plan, week_excusals, spots } = state.data;
   return meal_plan.filter((id) => !person(id)?.new_member && !isAway(id) && !week_excusals.some((e) => e.week === week && e.brother_id === id)
@@ -82,6 +85,7 @@ export function stillNeed(week) {
 export const send = (method, path, body) => request(method, `/api/wash${path}`, body);
 export const here = (path = "") => `/calendars/${state.data.calendar.id}${path}`;
 
+// Get a term again, staying on the same week if it's in it.
 export async function refresh(id = state.data?.calendar?.id) {
   state.data = await send("GET", id ? `?calendar=${id}` : "");
   pickWeek();
@@ -90,6 +94,7 @@ export async function refresh(id = state.data?.calendar?.id) {
 const firstDay = (a, b) => (a > b ? a : b);
 
 /** Go to a week, and the month it's in. */
+// Go to a week, and the month it's in.
 export function setWeek(week) {
   const { calendar, today } = state.data;
   state.week = week;
@@ -97,6 +102,7 @@ export function setWeek(week) {
 }
 
 /** Go to a month, and its first week. This month goes to this week. */
+// Go to a month, and a week in it, so phones and computers stay together.
 export function setMonth(month) {
   const { calendar, today } = state.data;
   const list = weeks();
@@ -106,6 +112,7 @@ export function setMonth(month) {
 }
 
 /** Stay on the same week and month if this term has them. Otherwise go to this week, or the closest one. */
+// Start on this week, or the closest one in the term. Leaves it alone if it's already fine.
 export function pickWeek() {
   const { calendar, today } = state.data;
   if (!calendar) return;
@@ -119,6 +126,7 @@ let draw;
 export const setDraw = (fn) => { draw = fn; };
 
 /** Save something, then show the page as it is now. */
+// Save something, then get everything again and redraw. `message` can be made from the result.
 export async function change(task, message = "Saved.", id) {
   const result = await task();
   await refresh(id ?? undefined);

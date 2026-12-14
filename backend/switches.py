@@ -22,6 +22,7 @@ TABS = {"wash": ("wash", wash, "wash and wait on"), "jobs": ("house", house, "ho
 
 
 class AnswerIn(BaseModel):
+    """Whether an admin approves the switch."""
     approve: bool
 
 
@@ -46,6 +47,7 @@ def check_switch(conn, tab, spot, brother_id):
 
 @router.post("/{tab}/spots/{ident}/request")
 def ask_to_switch(tab: Tab, ident: int, user=Depends(get_current_user)):
+    """Ask to take a job from whoever has it."""
     table, code, _ = TABS[tab]
     with get_db() as conn:
         me = my_brother(conn, user)
@@ -65,6 +67,7 @@ def ask_to_switch(tab: Tab, ident: int, user=Depends(get_current_user)):
 
 @router.delete("/{tab}/spots/{ident}/request")
 def take_back_request(tab: Tab, ident: int, user=Depends(get_current_user)):
+    """Cancel your own request."""
     with get_db() as conn:
         conn.execute(f"DELETE FROM {TABS[tab][0]}_requests WHERE spot_id = %s AND brother_id = %s",
                      (ident, my_brother(conn, user)))
@@ -73,6 +76,7 @@ def take_back_request(tab: Tab, ident: int, user=Depends(get_current_user)):
 
 @router.put("/{tab}/spots/{ident}/request/{brother_id}")
 def answer_request(tab: Tab, ident: int, brother_id: int, data: AnswerIn, user=Depends(require_admin)):
+    """Approve or deny a request. Approving moves the job, and drops everyone else's request for it."""
     table, code, _ = TABS[tab]
     with get_db() as conn:
         spot = code.get_spot(conn, ident)

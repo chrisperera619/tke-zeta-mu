@@ -20,6 +20,7 @@ let stats = null;
 
 export const unsavedShifts = () => dirty;
 
+// "21:30" as 9:30 pm.
 function clock(text) {
   const [hour, minute] = text.split(":").map(Number);
   return `${hour % 12 || 12}${minute ? `:${String(minute).padStart(2, "0")}` : ""} ${hour < 12 ? "am" : "pm"}`;
@@ -32,6 +33,7 @@ const partyPicker = () => `<label class="block text-sm text-zinc-400 mb-5">Party
   options([...state.data.parties].reverse().map((p) => ({ key: p.id, label: `${esc(p.name)}, ${day(p.held_on)}` })), partyId)}</select></label>`;
 const noParties = () => `<p class="${CARD} text-zinc-400">Add a party first.</p>`;
 
+// Get who is doing what at the chosen party.
 async function loadShifts() {
   const saved = await send("GET", `/parties/${partyId}/shifts`);
   shifts = { president_id: saved.president_id, sober: saved.sober, cells: {} };
@@ -42,6 +44,7 @@ async function loadShifts() {
 
 const person = (id, blank = "—") => `<option value="">${blank}</option>${options(state.setup.people.map((p) => ({ key: p.id, label: esc(p.name) })), id)}`;
 
+// The table of jobs and times. Red means someone is in two places at once.
 function gridHtml() {
   const { jobs, slots } = state.setup;
   const entries = Object.entries(shifts.cells).filter(([, id]) => id);
@@ -55,6 +58,7 @@ function gridHtml() {
     <p class="text-xs text-zinc-400 mb-6">Red: two jobs at the same time. Blue: more than one job that night.</p>`;
 }
 
+// The Shifts tab, or the jobs and times to set up first.
 function shiftsHtml() {
   const { jobs, slots } = state.setup;
   if (editingSetup || !jobs.length || !slots.length) return setupHtml();
@@ -103,6 +107,7 @@ const blacklistFields = (b = { aka: [] }) => `${field("Name", "name", b.name, 'r
 
 const currentGroup = () => state.setup.shared_groups.find((g) => `g${g.id}` === list);
 
+// The class years and shared groups tab.
 function listsHtml() {
   const { roster, shared_groups, a_term } = state.setup;
   const chair = state.data.is_chair;
@@ -121,6 +126,7 @@ function listsHtml() {
     ${chair ? `<div class="${CARD} mt-5 flex flex-wrap gap-3 items-center"><p class="text-sm text-zinc-300 grow basis-64">New school year: everyone moves up a year, and seniors are deleted. Then add the new freshmen.</p>${button("Move everyone up a year", "advance-years", PLAIN)}</div>` : ""}`;
 }
 
+// The people in the chosen list who match the search.
 function listRows() {
   const chair = state.data.is_chair;
   const group = currentGroup();
@@ -139,6 +145,7 @@ const ratio = ({ female, male }) => (male ? `${(female / male).toFixed(2)} to 1`
 const record = (title, { names, count }) => `<div><dt class="text-zinc-400">${title}</dt><dd>${count ? `${esc(names.join(", "))} (${count})` : "—"}</dd></div>`;
 
 /** Every 15 minutes from the first check-in to the last, including the quiet ones. */
+// Check-ins in 15 minute blocks, including the empty ones in between.
 function blocks() {
   const step = 15 * 60000;
   const at = (text) => new Date(`${text}Z`).getTime();
@@ -150,6 +157,7 @@ function blocks() {
   return result;
 }
 
+// The bar chart of check-ins.
 function chartHtml() {
   const bars = blocks();
   const top = Math.max(...bars.map((b) => b.guests));
@@ -163,6 +171,7 @@ function chartHtml() {
     <details class="mt-4 text-sm"><summary class="cursor-pointer text-zinc-400">Show as a table</summary><table class="mt-2">${bars.map((b) => `<tr><td class="pr-6">${b.label}</td><td>${b.guests}</td></tr>`).join("")}</table></details></figure>`;
 }
 
+// The Stats tab for the chosen party.
 function statsHtml() {
   if (!partyId) return noParties();
   const listed = stats.listed.female + stats.listed.male;
@@ -199,6 +208,7 @@ export const setupTabs = ({ is_chair, is_staff }) => [
   ...(is_chair ? [["stats", "Stats", statsHtml], ["people", "People", peopleHtml], ["history", "History", historyHtml]] : []),
 ];
 
+// Pick a party if none is chosen, the next one coming up if there is one, and get what the tab needs.
 async function loadParty(tab) {
   if (!state.data.parties.some((p) => p.id === partyId)) partyId = (state.data.parties.find((p) => !p.past) ?? state.data.parties.at(-1))?.id ?? null;
   if (!partyId) return;
@@ -206,12 +216,14 @@ async function loadParty(tab) {
   if (tab === "stats") stats = await send("GET", `/stats/${partyId}`);
 }
 
+// Change the schedule on the page. It isn't saved until they press save.
 function editShifts(task) {
   task();
   dirty = true;
   render();
 }
 
+// Save a blacklist entry and its photo.
 async function saveBlacklist(form) {
   const image = await readPhoto(form);
   const { name, reason, aka } = values(form);

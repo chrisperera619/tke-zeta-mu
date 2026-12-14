@@ -28,6 +28,7 @@ PAST = f"(p.held_on < {TODAY} - 1)"
 
 
 class PartyIn(BaseModel):
+    """A party, and how many guests each member can bring."""
     name: str = Field(min_length=1, max_length=100, pattern=r"\S")
     held_on: date
     type: str = Field(min_length=1, max_length=40, pattern=r"\S")
@@ -38,6 +39,7 @@ class PartyIn(BaseModel):
 
 
 class FlagIn(BaseModel):
+    """Turning something on or off."""
     on: bool
 
 
@@ -47,6 +49,7 @@ class GuestIn(BaseModel):
 
 
 class GuestsIn(BaseModel):
+    """Guests to add. `door` means they're being added from the front door."""
     guests: list[GuestIn] = Field(min_length=1, max_length=300)
     door: bool = False
 
@@ -56,6 +59,7 @@ class NamesIn(BaseModel):
 
 
 class VouchIn(GuestIn):
+    """Someone being vouched in at the door, with the code a social chair set."""
     code: str = Field(max_length=10)
 
 
@@ -64,6 +68,7 @@ class CodeIn(BaseModel):
 
 
 def tidy(name):
+    """A name without extra spaces."""
     return " ".join(name.split())
 
 
@@ -73,10 +78,12 @@ def key(name):
 
 
 def social_log(conn, user, action):
+    """Add a line to the Social history that social chairs see."""
     conn.execute("INSERT INTO social_log (user_name, action) VALUES (%s, %s)", (user["name"], action))
 
 
 def get_party(conn, ident, lock=False):
+    """A party, or an error if it's gone. `lock` makes other changes to it wait."""
     party = conn.execute(
         f"SELECT p.*, {PAST} AS past FROM parties p WHERE p.id = %s" + (" FOR UPDATE" if lock else ""),
         (ident,)).fetchone()
@@ -91,6 +98,7 @@ def public_party(party):
 
 
 def blacklist_index(conn):
+    """{name: entry} for the blacklist, including other names they go by."""
     index = {}
     for entry in conn.execute("SELECT * FROM blacklist").fetchall():
         for name in [entry["name"], *entry["aka"]]:
@@ -128,6 +136,7 @@ def affiliations(conn):
 
 
 def a_term_on(conn):
+    """Whether the freshman warning is on."""
     return conn.execute("SELECT a_term FROM social_settings").fetchone()["a_term"]
 
 
@@ -143,6 +152,7 @@ def on_duty(conn, party_id):
 
 
 def my_jobs(conn, party, user_id):
+    """What this person is doing at a party, with the whole night ones first."""
     jobs = conn.execute(
         """
         SELECT j.title, s.start_time, s.end_time FROM party_shifts x
@@ -162,6 +172,7 @@ def my_jobs(conn, party, user_id):
 
 @router.get("")
 def get_social(user=Depends(get_current_user)):
+    """Everything the Social page opens with: the parties, your own guests, jobs and saved groups."""
     chair = is_social_chair(user)
     with get_db() as conn:
         parties = conn.execute(
@@ -190,6 +201,7 @@ def get_social(user=Depends(get_current_user)):
 
 
 def own_groups(conn, user):
+    """Guest groups this person saved for themself. Nobody else can see them."""
     groups = conn.execute(
         "SELECT id, name FROM guest_groups WHERE owner_id = %s ORDER BY lower(name), id", (user["id"],)).fetchall()
     members = conn.execute(
@@ -203,6 +215,7 @@ def own_groups(conn, user):
 
 
 def party_values(data):
+    """Check a party's limits and tidy it up to save."""
     if data.max_males + data.max_females > data.max_guests:
         raise HTTPException(
             status_code=400, detail="Max invites has to be at least the guys and girls added together.")
@@ -215,6 +228,7 @@ def party_values(data):
 
 @router.post("/parties")
 def add_party(data: PartyIn, user=Depends(require_social_chair)):
+    """Add a party."""
     with get_db() as conn:
         ident = insert(conn, "parties", party_values(data))
         social_log(conn, user, f"Added party {tidy(data.name)}")
@@ -223,6 +237,7 @@ def add_party(data: PartyIn, user=Depends(require_social_chair)):
 
 @router.put("/parties/{ident}")
 def edit_party(ident: int, data: PartyIn, user=Depends(require_social_chair)):
+    """Change a party's details or limits."""
     with get_db() as conn:
         update(conn, "parties", ident, party_values(data))
         social_log(conn, user, f"Edited party {tidy(data.name)}")
@@ -231,6 +246,7 @@ def edit_party(ident: int, data: PartyIn, user=Depends(require_social_chair)):
 
 @router.delete("/parties/{ident}")
 def delete_party(ident: int, user=Depends(require_social_chair)):
+    """Delete a party with its photo and guest list."""
     with get_db() as conn:
         social_log(conn, user, f"Deleted party {delete_with_photo(conn, 'parties', ident)['name']}")
     return {"id": ident}
@@ -238,12 +254,14 @@ def delete_party(ident: int, user=Depends(require_social_chair)):
 
 @router.put("/parties/{ident}/photo")
 def set_party_photo(ident: int, data: PhotoIn, user=Depends(require_social_chair)):
+    """Add or change a party's photo."""
     with get_db() as conn:
         return replace_photo(conn, "party", "parties", ident, data)
 
 
 @router.put("/parties/{ident}/open")
 def open_party(ident: int, data: FlagIn, user=Depends(require_social_chair)):
+    """Open or close the guest list. It has to be closed to check people in."""
     with get_db() as conn:
         update(conn, "parties", ident, {"is_open": data.on})
         social_log(conn, user, f"{'Opened' if data.on else 'Closed'} the list for {get_party(conn, ident)['name']}")
@@ -252,6 +270,7 @@ def open_party(ident: int, data: FlagIn, user=Depends(require_social_chair)):
 
 @router.put("/parties/{ident}/archived")
 def archive_party(ident: int, data: FlagIn, user=Depends(require_social_chair)):
+    """Hide an old party from everyone but chairs, or bring it back."""
     with get_db() as conn:
         update(conn, "parties", ident, {"archived": data.on})
         social_log(conn, user, f"{'Archived' if data.on else 'Unarchived'} {get_party(conn, ident)['name']}")
@@ -260,6 +279,7 @@ def archive_party(ident: int, data: FlagIn, user=Depends(require_social_chair)):
 
 @router.put("/parties/{ident}/vouch-code")
 def set_vouch_code(ident: int, data: CodeIn, user=Depends(require_social_chair)):
+    """Set the code needed to let someone in who isn't on the list."""
     with get_db() as conn:
         update(conn, "parties", ident, {"vouch_code": data.code})
         social_log(conn, user, f"Set the vouch code for {get_party(conn, ident)['name']}")
@@ -278,6 +298,7 @@ def visible_party(conn, ident, user, lock=False):
 
 @router.get("/parties/{ident}")
 def get_guest_list(ident: int, user=Depends(get_current_user)):
+    """A party's guests. Warnings only go to social staff, and how often a guest came before only to chairs."""
     chair, staff = is_social_chair(user), is_social_staff(user)
     with get_db() as conn:
         party = visible_party(conn, ident, user)
@@ -320,6 +341,7 @@ def get_guest_list(ident: int, user=Depends(get_current_user)):
 
 @router.get("/parties/{ident}/export")
 def export_guests(ident: int, user=Depends(get_current_user)):
+    """Download the guest list, without the waitlist."""
     with get_db() as conn:
         visible_party(conn, ident, user)
         rows = conn.execute(
@@ -334,6 +356,7 @@ def export_guests(ident: int, user=Depends(get_current_user)):
 
 
 def check_door(user, party):
+    """Refuse unless this is a chair and the guest list is closed."""
     if not is_social_chair(user):
         raise HTTPException(status_code=403, detail="Only social chairs can check guests in.")
     if party["is_open"]:
@@ -398,6 +421,7 @@ def add_guests(ident: int, data: GuestsIn, user=Depends(get_current_user)):
 
 @router.post("/parties/{ident}/vouch")
 def vouch(ident: int, data: VouchIn, user=Depends(get_current_user)):
+    """Let someone in who isn't on the list. Needs the code, and never works for the blacklist."""
     with get_db() as conn:
         party = visible_party(conn, ident, user, lock=True)
         check_door(user, party)
@@ -418,6 +442,7 @@ def vouch(ident: int, data: VouchIn, user=Depends(get_current_user)):
 
 
 def get_guest(conn, ident):
+    """A guest and the party they're on the list for. The guest is locked."""
     guest = conn.execute("SELECT * FROM party_guests WHERE id = %s FOR UPDATE", (ident,)).fetchone()
     if not guest:
         raise HTTPException(status_code=404, detail=GONE)
@@ -426,6 +451,7 @@ def get_guest(conn, ident):
 
 @router.post("/guests/{ident}/approve")
 def approve_guest(ident: int, user=Depends(get_current_user)):
+    """Move a guest off the waitlist."""
     if not is_social_staff(user):
         raise HTTPException(status_code=403, detail="You don't have permission to approve guests.")
     with get_db() as conn:
@@ -437,6 +463,7 @@ def approve_guest(ident: int, user=Depends(get_current_user)):
 
 @router.post("/guests/{ident}/check-in")
 def check_in(ident: int, user=Depends(get_current_user)):
+    """Mark a guest as having arrived."""
     with get_db() as conn:
         guest, party = get_guest(conn, ident)
         check_door(user, party)
@@ -449,6 +476,7 @@ def check_in(ident: int, user=Depends(get_current_user)):
 
 @router.post("/guests/{ident}/undo-check-in")
 def undo_check_in(ident: int, user=Depends(require_social_chair)):
+    """Undo checking in a guest."""
     with get_db() as conn:
         guest, party = get_guest(conn, ident)
         conn.execute("UPDATE party_guests SET checked_in = NULL WHERE id = %s", (ident,))
@@ -458,6 +486,7 @@ def undo_check_in(ident: int, user=Depends(require_social_chair)):
 
 @router.delete("/guests/{ident}")
 def delete_guest(ident: int, user=Depends(get_current_user)):
+    """Take a guest off. Members can only take off their own, and not after they've arrived."""
     with get_db() as conn:
         guest, party = get_guest(conn, ident)
         if not is_social_chair(user) and not (can_add_guests(user) and guest["added_by_id"] == user["id"]):
