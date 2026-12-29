@@ -1,5 +1,3 @@
 fastapi[standard]
 pwdlib[argon2]
 psycopg[binary]
-pyotp
-segno
