@@ -1,4 +1,4 @@
-// The Points page, and the Points section of Admin. The server rejects changes from non-admins,
+// The Points page, and the Points and Manage Brothers sections of Admin. The server rejects changes from non-admins,
 // so keeping the admin tabs apart is only for tidiness.
 import {
   CARD, INPUT, PLAIN, PRIMARY, TABLE, TD, TH, WRAP, adminLink, button, choice, dialogButtons, dialogError, esc, field, options,
@@ -29,10 +29,10 @@ let BREAKDOWN = COLUMNS;
 const view = document.getElementById("points-view");
 const tabsEl = document.getElementById("points-tabs");
 const dialog = document.getElementById("points-dialog");
-const admin = Boolean(view.dataset.admin);
+const admin = view.dataset.admin; // "points" or "brothers" on those Admin pages
 
 let data = null;
-let tab = admin ? "enter" : "standings";
+let tab = { points: "enter", brothers: "brothers" }[admin] ?? "standings";
 let group = "in_house";
 let search = "";
 let sortKey = "total";
@@ -74,9 +74,9 @@ async function change(action, success) {
 
 // The tabs to show: the admin ones under Admin, or the ones everyone sees.
 function tabs() {
+  if (admin === "brothers") return []; // that page is only the list
   if (admin) {
-    return [["enter", "Enter Points"], ["brothers", "Manage Brothers"], ["positions", "Positions"],
-      ["settings", "Settings & Import"], ["log", "History"]];
+    return [["enter", "Enter Points"], ["positions", "Positions"], ["settings", "Settings & Import"], ["log", "History"]];
   }
   return [
     ["standings", "Standings"], ["breakdown", "Breakdown"], ["stats", "Statistics"],
@@ -117,7 +117,7 @@ function render() {
 }
 
 const empty = () => `<p class="${CARD} text-zinc-400">${data.can_edit
-  ? "No brothers yet. Go to Admin to bring in the spreadsheet under Settings &amp; Import, or add people under Manage Brothers."
+  ? "No brothers yet. In Admin, bring in the spreadsheet under Points, Settings &amp; Import, or add people under Manage Brothers."
   : "No points have been added yet."}</p>`;
 
 /* ---------- Standings ---------- */
@@ -612,8 +612,7 @@ const ACTIONS = {
     return change(async () => {
       await request("POST", "/import", { ...pendingImport, replace: true });
       pendingImport = null;
-      tab = "brothers";
-    }, "Import finished.");
+    }, "Import finished. Everyone is under Manage Brothers.");
   },
 };
 

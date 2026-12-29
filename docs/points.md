@@ -57,7 +57,7 @@ points. Attendance is different: if an event includes new members, they can lose
 
 ## IQP
 
-Admins set the term someone is away under Manage Brothers, and nowhere else. During that term they:
+Admins set the term someone is away under Admin, Manage Brothers, and nowhere else. During that term they:
 
 - aren't on attendance, unless they came anyway
 - can't be given jobs or sober duty, and lose the upcoming ones they had
@@ -67,7 +67,7 @@ For A Term, "the term before" is last year's D Term. Someone can't go below 0 fr
 
 ## Importing the master sheet
 
-Admin, Settings & Import. It shows a preview first, including anyone whose total doesn't match the sheet.
+Admin, Points, Settings & Import. It shows a preview first, including anyone whose total doesn't match the sheet.
 
 Importing **replaces the brother list, typed points and positions**. Anyone missing from the sheet is removed. People
 are matched by last name, so attendance, excusals, jobs and sober duty stay with them. In terms where the website works

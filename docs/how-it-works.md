@@ -59,7 +59,7 @@ from the browser.
 | `scripts/page.js` | `runPage()`, forms and photos, for every page but Points and attendance |
 | `scripts/month.js` | The calendar Wash/Wait On, House Jobs and Sober Duty share |
 | `scripts/switches.js` | Switch requests, for Wash/Wait On and House Jobs |
-| `scripts/points.js` | Points |
+| `scripts/points.js` | Points, and Manage Brothers in Admin |
 | `scripts/attendance.js`, `excusals.js` | House Meeting and Work Party |
 | `scripts/wash*.js` | Wash/Wait On: `-data` is shared, `-setup` is the Points tab and Admin |
 | `scripts/jobs*.js` | House Jobs, split the same way |
